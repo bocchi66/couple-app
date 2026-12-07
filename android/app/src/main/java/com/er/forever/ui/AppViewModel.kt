@@ -1,0 +1,98 @@
+package com.er.forever.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.er.forever.core.datastore.SessionManager
+import com.er.forever.core.ui.theme.ErThemeMode
+import com.er.forever.core.ui.theme.ErThemePalette
+import com.er.forever.data.repository.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import javax.inject.Inject
+
+sealed interface AppGateState {
+    data object Loading : AppGateState
+    data object Unauthenticated : AppGateState
+    data object NeedsPairing : AppGateState
+    data object Ready : AppGateState
+}
+
+@HiltViewModel
+class AppViewModel @Inject constructor(
+    private val authRepository: AuthRepository,
+    sessionManager: SessionManager
+) : ViewModel() {
+
+    private val _gateState = MutableStateFlow<AppGateState>(AppGateState.Loading)
+    val gateState: StateFlow<AppGateState> = _gateState.asStateFlow()
+
+    val themePalette: StateFlow<ErThemePalette> = sessionManager.sessionFlow
+        .map { ErThemePalette.fromKey(it.themePalette) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ErThemePalette.ROSE)
+
+    val themeMode: StateFlow<ErThemeMode> = sessionManager.sessionFlow
+        .map { ErThemeMode.fromKey(it.themeMode) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ErThemeMode.SYSTEM)
+
+    init {
+        bootstrap()
+    }
+
+    fun bootstrap() {
+        viewModelScope.launch {
+            _gateState.value = AppGateState.Loading
+            val session = authRepository.sessionFlow.first()
+            if (!session.isLoggedIn) {
+                _gateState.value = AppGateState.Unauthenticated
+                return@launch
+            }
+
+            val refreshResult = authRepository.refreshSession()
+            refreshResult.onSuccess { me ->
+                _gateState.value = if (me.paired) {
+                    AppGateState.Ready
+                } else {
+                    AppGateState.NeedsPairing
+                }
+            }.onFailure { throwable ->
+                if (throwable is HttpException && throwable.code() == 401) {
+                    authRepository.logout()
+                    _gateState.value = AppGateState.Unauthenticated
+                } else {
+                    // 在线优先 + 只读缓存：离线且本地已配对时允许进入浏览历史
+                    val cachedCouple = authRepository.coupleFlow.first()
+                    _gateState.value = if (cachedCouple?.paired == true) {
+                        AppGateState.Ready
+                    } else if (session.coupleId.isNotBlank()) {
+                        AppGateState.Ready
+                    } else {
+                        AppGateState.NeedsPairing
+                    }
+                }
+            }
+        }
+    }
+
+    fun onAuthSuccess(paired: Boolean) {
+        _gateState.value = if (paired) AppGateState.Ready else AppGateState.NeedsPairing
+    }
+
+    fun onPairedSuccess() {
+        _gateState.value = AppGateState.Ready
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            authRepository.logout()
+            _gateState.value = AppGateState.Unauthenticated
+        }
+    }
+}

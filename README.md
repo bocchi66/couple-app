@@ -1,0 +1,205 @@
+<div align="center">
+  <img src="docs/screenshot/00-banner.png" alt="贰 Banner" width="100%" />
+
+  <h1>贰 · 只属于两个人的小世界</h1>
+  <p>纯净、无广告、私有部署的情侣日常记录与生活协作 Android APP（<code>com.er.forever</code>）</p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Version-v0.6.0-E8A0A8?style=flat-square" alt="Version v0.6.0" />
+    <img src="https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-B5666E?style=flat-square" alt="Kotlin Compose" />
+    <img src="https://img.shields.io/badge/Backend-PocketBase%20v0.25.9-3D2C2E?style=flat-square" alt="PocketBase" />
+  </p>
+</div>
+
+---
+
+## ✨ 界面预览
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshot/01-首页.jpg" width="170" alt="首页" /><br /><sub><b>首页 · 天数/心情/纪念日</b></sub></td>
+    <td align="center"><img src="docs/screenshot/02-日记.jpg" width="170" alt="日记" /><br /><sub><b>日记 · 时间线与互动</b></sub></td>
+    <td align="center"><img src="docs/screenshot/03-地图.jpg" width="170" alt="地图" /><br /><sub><b>地图 · 美食旅行足迹</b></sub></td>
+    <td align="center"><img src="docs/screenshot/04-添加地点.jpg" width="170" alt="添加地点" /><br /><sub><b>地图 · POI 搜索选点</b></sub></td>
+    <td align="center"><img src="docs/screenshot/05-查看地点.jpg" width="170" alt="查看地点" /><br /><sub><b>地图 · 足迹详情评价</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshot/06-家-待办.jpg" width="170" alt="家-待办" /><br /><sub><b>家 · 共同待办清单</b></sub></td>
+    <td align="center"><img src="docs/screenshot/07-家-家务.jpg" width="170" alt="家-家务" /><br /><sub><b>家 · 家务打卡积分</b></sub></td>
+    <td align="center"><img src="docs/screenshot/08-家-商店.jpg" width="170" alt="家-商店" /><br /><sub><b>家 · 心愿奖励商店</b></sub></td>
+    <td align="center"><img src="docs/screenshot/09-家-券包.jpg" width="170" alt="家-券包" /><br /><sub><b>家 · 专属心愿券包</b></sub></td>
+    <td align="center"><img src="docs/screenshot/10-我的.jpg" width="170" alt="我的" /><br /><sub><b>我的 · 主题与设置</b></sub></td>
+  </tr>
+</table>
+
+---
+
+## 💡 核心功能
+
+### 1. 首页 · 把每天都过成纪念日
+- **在一起计时卡片**：支持「总天数 / 年月日 / 实时时分秒」三种展示模式一键切换，支持自定义首页顶栏文字（实时同步给对方）。
+- **纪念日倒计时**：同时支持**公历与农历**（如农历生日），内置百日/周年里程碑，支持置顶与长按拖拽排序，每天 09:00 自动推送当天/次日纪念日提醒。
+- **桌面小组件**：基于 Jetpack Glance 实现的桌面计时与下一个纪念日小组件。
+- **今日心情 & 心情日历**：每天记录心情与一句话备注，自动汇总到「心情日历」，支持按月翻看双方每日心情轨迹。
+- **最近动态**：自动聚合双方最新日记、评论、打卡、用券、足迹与待办动态，点击直达对应页面。
+
+### 2. 日记与相册 · 留住细碎的温柔
+- **共享与私密日记**：支持写给彼此看的共享日记，也保留仅自己可见的私密日记；支持心情、天气、最多 9 张高清图片（压缩后预签名直传腾讯云 COS）及关联地图足迹。
+- **互动与检索**：支持评论、表情回应以及顶栏关键词搜索。
+- **双人时光相册**：在「我的 -> 我们的相册」中自动按月份聚合所有日记照片。
+
+### 3. 美食 / 旅行地图 · 一起点亮每座城
+- **高德 3D 地图**：接入高德地图 SDK 与隐私合规弹窗，支持 POI 关键词搜索或长按地图逆地理编码选点。
+- **足迹档案**：支持美食/旅行分类、1–5 星评分、评价文字与最多 9 张合照。
+- **城市点亮统计**：自动汇总共同点亮的城市与足迹清单，点击即可定位跳转。
+
+### 4. 「家」· 把日常协作变成小情趣
+- **共同待办**：支持指派对方、完成通知，也可关联家务模板在完成时自动生成家务打卡。
+- **家务打卡与积分**：拍照打卡家务后由对方确认并可追加额外奖励分；超过 24 小时未处理由服务端定时任务自动入账，所有收支记录写入不可篡改的积分账本。
+- **心愿商店 & 券包**：双方共同维护奖励商品并指定履行人，用积分兑换成有时效的心愿券；使用心愿券时实时提醒履行方确认「已兑现」或留言协商「暂缓退回」。
+
+### 5. 账号、推送与版本更新
+- **私密配对**：邮箱验证码注册 → 6 位邀请码配对成 `couple` → 数据按 `couple_id` 严格隔离。
+- **实时同步与推送**：前台通过 PocketBase SSE 实时刷新，后台通过极光推送（JPush）接收对方互动提醒，点击通知直达对应页签；「我的」页面支持推送开关、测试推送与邮箱验证码修改密码。
+- **应用内更新与发布页**：内置 `UpdateManager` 检查 `app_versions` 表并流式下载安装 APK；服务端 `pb_public/index.html` 提供单页面下载发布页（内置微信浏览器引导遮罩）。
+- **离线缓存与主题**：Room 本地缓存支持离线只读浏览（断网顶部显示离线提示条）；内置多套主题色与浅色/深色模式切换。
+
+---
+
+## 🏗️ 系统架构与技术栈
+
+```mermaid
+flowchart LR
+    A["手机 A (Android)"] -- "REST + SSE (HTTPS)" --> N["Nginx / Caddy"]
+    B["手机 B (Android)"] -- "REST + SSE (HTTPS)" --> N
+    N --> P["PocketBase v0.25.9<br/>SQLite + JS Hooks + Cron"]
+    A -- "预签名 PUT 上传" --> COS["腾讯云 COS + CDN"]
+    B -- "预签名 PUT 上传" --> COS
+    P -- "JPush REST API v3" --> JP["极光推送 JPush"] --> A & B
+```
+
+| 端 | 技术选型 |
+|---|---|
+| **Android 客户端** | Kotlin、Jetpack Compose (Material 3)、Navigation Compose、Hilt、Retrofit + OkHttp + `okhttp-sse`、`kotlinx.serialization`、Room、DataStore、Coil 3、Jetpack Glance、`lunar-java`、高德 3D 地图/搜索 SDK、极光推送 JPush 6.3.1 |
+| **服务端** | PocketBase v0.25.9（SQLite + `pb_migrations` + `pb_hooks` + `pb_public`）、Docker Compose、Nginx / Caddy、腾讯云 COS（预签名上传） |
+
+---
+
+## 📁 目录结构
+
+```text
+couple-app/
+├── android/                  # Android 客户端工程 (Gradle Kotlin DSL)
+│   ├── app/
+│   │   ├── libs/             # 极光推送 AAR (jcore / jpush)
+│   │   ├── src/main/
+│   │   │   ├── java/com/er/forever/
+│   │   │   │   ├── core/     # network, database, datastore, push, update, ui, util
+│   │   │   │   ├── data/     # repositories
+│   │   │   │   ├── feature/  # auth, pairing, home, diary, map, house, album, profile
+│   │   │   │   └── widget/   # Glance 桌面小组件
+│   │   │   └── AndroidManifest.xml
+│   │   └── build.gradle.kts
+│   └── keystore/             # Release 签名文件目录（需自行生成，勿提交公开仓库）
+├── server/                   # PocketBase 服务端工程
+│   ├── pb_hooks/             # 邀请配对、COS 签名、家务/积分/券事务、邮件验证码、极光推送、最近动态
+│   ├── pb_migrations/        # 数据库表结构迁移 (0001 ~ 0011)
+│   ├── pb_public/            # 单页面 APP 下载发布页 (index.html)
+│   ├── scripts/backup.sh     # 每日自动备份脚本（保留 30 天）
+│   ├── Dockerfile
+│   ├── docker-compose.yml
+│   ├── nginx.conf.example
+│   └── .env.example
+└── docs/
+    └── screenshot/           # 界面截图
+```
+
+---
+
+## 🚀 部署指南
+
+### 一、服务端部署（PocketBase + Docker）
+
+详细的反向代理与备份步骤可参考 [server/README.md](server/README.md)。
+
+1. **准备环境变量**
+   ```bash
+   cd server
+   cp .env.example .env
+   ```
+   编辑 `.env`，填入以下配置：
+   - `DOMAIN`：你的已备案域名（如 `api.yourdomain.com`）
+   - `COS_SECRET_ID` / `COS_SECRET_KEY` / `COS_BUCKET` / `COS_REGION` / `COS_CDN_DOMAIN`：腾讯云 COS 存储桶与 CDN 域名（用于图片上传，桶权限建议设为公共读 + 关闭目录列举）
+   - `JPUSH_APP_KEY` / `JPUSH_MASTER_SECRET`：极光推送应用凭证
+
+2. **启动容器**
+   ```bash
+   docker compose up -d --build
+   ```
+   PocketBase 默认监听宿主机 `127.0.0.1:8090`，启动后会自动执行 `pb_migrations/` 建表并加载 `pb_hooks/`。
+
+3. **配置反向代理（HTTPS + SSE）**
+   参考 [server/nginx.conf.example](server/nginx.conf.example)，在 Nginx 或宝塔面板将域名反代到 `http://127.0.0.1:8090`。
+   **务必关闭代理缓冲以保证 SSE 实时推送正常**：
+   ```nginx
+   proxy_http_version 1.1;
+   proxy_set_header Connection "";
+   proxy_buffering off;
+   proxy_read_timeout 3600s;
+   client_max_body_size 15M;
+   ```
+
+4. **初始化管理员与邮件服务**
+   - 浏览器访问 `https://<你的域名>/_/` 创建 PocketBase 超级管理员账号。
+   - 在 PocketBase 后台 **Settings -> Mail settings** 中配置 SMTP 邮件服务（用于注册与修改密码的邮箱验证码）。
+   - 直接访问 `https://<你的域名>/` 即可打开 [pb_public/index.html](server/pb_public/index.html) 发布页。
+
+5. **（可选）定时备份**
+   ```bash
+   chmod +x server/scripts/backup.sh
+   # 在 crontab -e 中添加每天 03:30 备份：
+   30 3 * * * /path/to/couple-app/server/scripts/backup.sh >> /var/log/er-backup.log 2>&1
+   ```
+
+---
+
+### 二、Android 客户端编译
+
+#### 环境要求
+- JDK 17、Android SDK（`compileSdk = 36`，`minSdk = 26`）
+
+#### 1. 配置你自己的服务端与第三方 Key
+参考 [android/local.properties.example](android/local.properties.example)，在 `android/local.properties`（已被 `.gitignore` 忽略）中追加以下配置：
+```properties
+ER_DEFAULT_BASE_URL=https://api.yourdomain.com/
+JPUSH_APPKEY=你的极光推送AppKey
+AMAP_API_KEY=你的高德地图AndroidKey
+```
+（服务端地址也可在 APP 登录页底部或「我的 -> 连续点击版本号 5 次」随时修改；高德 Key 需绑定包名 `com.er.forever` 及你的签名 SHA1。）
+
+#### 2. 配置 Release 签名（首次打正式包）
+在 `android/keystore/` 下生成签名密钥并创建 `android/keystore/keystore.properties`：
+```properties
+storeFile=../keystore/er-release.jks
+storePassword=你的密码
+keyAlias=er_release
+keyPassword=你的密码
+```
+
+#### 3. 执行编译
+```bash
+cd android
+./gradlew :app:assembleDebug :app:assembleRelease
+```
+Windows PowerShell 可使用 `.\gradlew.bat :app:assembleDebug :app:assembleRelease --no-daemon`。
+编译产物位于：
+- Debug：`android/app/build/outputs/apk/debug/app-debug.apk`
+- Release：`android/app/build/outputs/apk/release/app-release.apk`
+
+---
+
+### 三、发布新版本与 APP 内更新
+1. 调高 `android/app/build.gradle.kts` 中的 `versionCode` 与 `versionName`，使用同一份 Release Keystore 编译 `app-release.apk`。
+2. 将 APK 上传至对象存储或 CDN，获取直链。
+3. 登录 PocketBase 后台，在 `app_versions` 表中新增记录（`version_code`、`version_name`、`apk_url`、`changelog`、`force`）。
+4. 客户端首页启动静默检测、「我的 -> 检查更新」以及 `https://<你的域名>/` 发布页都会自动读取最新版本。

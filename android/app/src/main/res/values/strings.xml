@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">贰</string>
+    <string name="widget_description">展示在一起天数与下一个纪念日倒计时</string>
+</resources>

@@ -1,0 +1,391 @@
+package com.er.forever.feature.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.er.forever.core.database.entity.CouponEntity
+import com.er.forever.core.database.entity.MoodEntity
+import com.er.forever.core.network.NetworkErrorMapper
+import com.er.forever.core.network.dto.ActivityItemDto
+import com.er.forever.core.ui.theme.HomeCardStyle
+import com.er.forever.core.util.AvatarUtils
+import com.er.forever.core.util.CountdownItem
+import com.er.forever.core.util.DateCalculator
+import com.er.forever.data.repository.AuthRepository
+import com.er.forever.data.repository.HomeRepository
+import com.er.forever.data.repository.HouseRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+import javax.inject.Inject
+
+enum class CounterDisplayMode {
+    DAYS,
+    YMD,
+    LIVE
+}
+
+data class MoodDayRecord(
+    val date: String,
+    val myMood: MoodEntity? = null,
+    val partnerMood: MoodEntity? = null
+)
+
+data class HomeUiState(
+    val homeTitle: String = "贰",
+    val selfNickname: String = "",
+    val partnerNickname: String = "",
+    val selfAvatarUrl: String? = null,
+    val partnerAvatarUrl: String? = null,
+    val startDate: String = "",
+    val counterMode: CounterDisplayMode = CounterDisplayMode.DAYS,
+    val homeCardStyle: HomeCardStyle = HomeCardStyle(),
+    val myMood: MoodEntity? = null,
+    val partnerMood: MoodEntity? = null,
+    val selectedMoodMonth: YearMonth = YearMonth.now(),
+    val moodsByDate: Map<String, MoodDayRecord> = emptyMap(),
+    val countdowns: List<CountdownItem> = emptyList(),
+    val pendingFulfillCoupons: List<CouponEntity> = emptyList(),
+    val recentActivities: List<ActivityItemDto> = emptyList(),
+    val isRefreshing: Boolean = false,
+    val isSaving: Boolean = false,
+    val message: String? = null,
+    val errorMessage: String? = null
+)
+
+private data class HomeControlState(
+    val counterMode: CounterDisplayMode = CounterDisplayMode.DAYS,
+    val selectedMoodMonth: YearMonth = YearMonth.now(),
+    val isRefreshing: Boolean = false,
+    val isSaving: Boolean = false,
+    val message: String? = null,
+    val errorMessage: String? = null
+)
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val homeRepository: HomeRepository,
+    private val houseRepository: HouseRepository,
+    authRepository: AuthRepository
+) : ViewModel() {
+
+    private val controlState = MutableStateFlow(HomeControlState())
+
+    private data class HomeUsersSummary(
+        val selfId: String,
+        val selfName: String,
+        val partnerName: String,
+        val selfAvatarUrl: String?,
+        val partnerAvatarUrl: String?,
+        val homeCardStyle: HomeCardStyle
+    )
+
+    private val userSummaryFlow = combine(
+        authRepository.sessionFlow,
+        homeRepository.selfUserFlow,
+        homeRepository.partnerUserFlow
+    ) { session, selfUser, partnerUser ->
+        HomeUsersSummary(
+            selfId = session.userId,
+            selfName = selfUser?.nickname?.ifBlank { session.nickname } ?: session.nickname,
+            partnerName = partnerUser?.nickname.orEmpty(),
+            selfAvatarUrl = AvatarUtils.buildAvatarUrl(
+                baseUrl = session.baseUrl,
+                userId = selfUser?.id ?: session.userId,
+                avatar = selfUser?.avatar.orEmpty(),
+                avatarKey = selfUser?.avatarKey.orEmpty()
+            ),
+            partnerAvatarUrl = AvatarUtils.buildAvatarUrl(
+                baseUrl = session.baseUrl,
+                userId = partnerUser?.id.orEmpty(),
+                avatar = partnerUser?.avatar.orEmpty(),
+                avatarKey = partnerUser?.avatarKey.orEmpty()
+            ),
+            homeCardStyle = session.homeCardStyle
+        )
+    }
+
+    private val dataFlow = combine(
+        userSummaryFlow,
+        homeRepository.coupleFlow,
+        homeRepository.anniversariesFlow,
+        homeRepository.allMoodsFlow,
+        homeRepository.couponsFlow
+    ) { users, couple, anniversaries, allMoods, coupons ->
+        val selfId = users.selfId
+        val startDateStr = couple?.startDate.orEmpty()
+        val startDate = DateCalculator.parseLocalDateOrNull(startDateStr)
+        val today = LocalDate.now()
+
+        val customCountdowns = anniversaries.mapNotNull {
+            DateCalculator.resolveAnniversary(
+                id = it.id,
+                title = it.title,
+                rawDate = it.date,
+                isLunar = it.isLunar,
+                yearly = it.yearly,
+                pinned = it.pinned,
+                sortOrder = it.sortOrder,
+                today = today
+            )
+        }.sortedWith(
+            compareByDescending<CountdownItem> { it.pinned }
+                .thenBy { if (it.sortOrder > 0) 0 else 1 }
+                .thenBy { it.sortOrder }
+                .thenBy { it.daysRemaining < 0 }
+                .thenBy { kotlin.math.abs(it.daysRemaining) }
+        )
+        val milestones = startDate?.let { DateCalculator.upcomingMilestones(it, today) }
+            .orEmpty()
+            .filter { ms ->
+                customCountdowns.none { c ->
+                    c.nextSolarDate == ms.nextSolarDate || c.title == ms.title
+                }
+            }
+
+        val sortedCountdowns = customCountdowns + milestones
+
+        val moodsByDate = allMoods
+            .groupBy { it.date }
+            .mapValues { (date, list) ->
+                MoodDayRecord(
+                    date = date,
+                    myMood = list.firstOrNull { it.user == selfId },
+                    partnerMood = list.firstOrNull { it.user != selfId }
+                )
+            }
+        val todayStr = today.toString()
+        val myMood = moodsByDate[todayStr]?.myMood
+        val partnerMood = moodsByDate[todayStr]?.partnerMood
+        val pendingCoupons = coupons.filter { it.status == "requested" && it.owner != selfId }
+
+        HomeUiState(
+            homeTitle = couple?.homeTitle?.ifBlank { "贰" } ?: "贰",
+            selfNickname = users.selfName,
+            partnerNickname = users.partnerName,
+            selfAvatarUrl = users.selfAvatarUrl,
+            partnerAvatarUrl = users.partnerAvatarUrl,
+            startDate = startDateStr,
+            homeCardStyle = users.homeCardStyle,
+            myMood = myMood,
+            partnerMood = partnerMood,
+            moodsByDate = moodsByDate,
+            countdowns = sortedCountdowns,
+            pendingFulfillCoupons = pendingCoupons
+        )
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        dataFlow,
+        homeRepository.recentActivitiesFlow,
+        controlState
+    ) { data, recentActivities, ctrl ->
+        data.copy(
+            counterMode = ctrl.counterMode,
+            selectedMoodMonth = ctrl.selectedMoodMonth,
+            recentActivities = recentActivities,
+            isRefreshing = ctrl.isRefreshing,
+            isSaving = ctrl.isSaving,
+            message = ctrl.message,
+            errorMessage = ctrl.errorMessage
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = HomeUiState()
+    )
+
+    init {
+        refresh()
+        viewModelScope.launch {
+            @Suppress("OPT_IN_USAGE")
+            homeRepository.realtimeEvents
+                .debounce(400)
+                .collect {
+                    homeRepository.refreshHomeData()
+                }
+        }
+    }
+
+    fun startRealtime() {
+        homeRepository.startRealtime()
+    }
+
+    fun stopRealtime() {
+        homeRepository.stopRealtime()
+    }
+
+    fun cycleCounterMode() {
+        controlState.update { state ->
+            val next = when (state.counterMode) {
+                CounterDisplayMode.DAYS -> CounterDisplayMode.YMD
+                CounterDisplayMode.YMD -> CounterDisplayMode.LIVE
+                CounterDisplayMode.LIVE -> CounterDisplayMode.DAYS
+            }
+            state.copy(counterMode = next)
+        }
+    }
+
+    fun changeMoodMonth(deltaMonths: Long) {
+        val next = controlState.value.selectedMoodMonth.plusMonths(deltaMonths)
+        if (next.isAfter(YearMonth.now())) return
+        controlState.update { it.copy(selectedMoodMonth = next) }
+        viewModelScope.launch {
+            homeRepository.refreshMoodsForMonth(next)
+        }
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            controlState.update { it.copy(isRefreshing = true, errorMessage = null) }
+            homeRepository.refreshHomeData()
+                .onSuccess {
+                    controlState.update { it.copy(isRefreshing = false) }
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun updateStartDate(startDate: String) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, errorMessage = null, message = null) }
+            homeRepository.updateStartDate(startDate)
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "已更新在一起的日期") }
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun saveMood(moodKey: String, note: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, errorMessage = null, message = null) }
+            homeRepository.checkInMood(moodKey, note)
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "今日心情已记录") }
+                    onDone()
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun saveAnniversary(
+        existingId: String?,
+        title: String,
+        date: String,
+        isLunar: Boolean,
+        yearly: Boolean,
+        pinned: Boolean,
+        sortOrder: Int,
+        onDone: () -> Unit
+    ) {
+        if (title.isBlank()) {
+            controlState.update { it.copy(errorMessage = "请输入纪念日名称") }
+            return
+        }
+        if (DateCalculator.parseLocalDateOrNull(date) == null) {
+            controlState.update { it.copy(errorMessage = "日期格式需为 YYYY-MM-DD") }
+            return
+        }
+
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, errorMessage = null, message = null) }
+            homeRepository.saveAnniversary(existingId, title, date, isLunar, yearly, pinned, sortOrder)
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "纪念日已保存") }
+                    onDone()
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun reorderGroup(orderedIds: List<String>) {
+        if (orderedIds.isEmpty()) return
+        viewModelScope.launch {
+            homeRepository.reorderAnniversaries(orderedIds)
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(errorMessage = NetworkErrorMapper.toMessage(throwable))
+                    }
+                }
+        }
+    }
+
+    fun deleteAnniversary(id: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, errorMessage = null, message = null) }
+            homeRepository.deleteAnniversary(id)
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "已删除纪念日") }
+                    onDone()
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun handleCoupon(couponId: String, approve: Boolean, replyNote: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, errorMessage = null, message = null) }
+            houseRepository.fulfillCoupon(couponId, approve, replyNote)
+                .onSuccess {
+                    val msg = if (approve) "已确认兑现完成" else "已暂缓退回给对方"
+                    controlState.update { it.copy(isSaving = false, message = msg) }
+                    onDone()
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearMessage() {
+        controlState.update { it.copy(message = null, errorMessage = null) }
+    }
+}

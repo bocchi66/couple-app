@@ -1,0 +1,18 @@
+{$DOMAIN} {
+    encode gzip
+
+    request_body {
+        max_size 15MB
+    }
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+
+    reverse_proxy pocketbase:8090 {
+        # Disable buffering so PocketBase SSE (/api/realtime) streams immediately
+        flush_interval -1
+    }
+}

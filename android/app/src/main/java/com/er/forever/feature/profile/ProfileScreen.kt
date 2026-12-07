@@ -1,0 +1,1715 @@
+package com.er.forever.feature.profile
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.er.forever.core.network.dto.BackupPreviewSummary
+import com.er.forever.core.ui.theme.ErThemeMode
+import com.er.forever.core.ui.theme.ErThemePalette
+import com.er.forever.core.ui.theme.HOME_CARD_GRADIENTS
+import com.er.forever.core.ui.theme.HOME_CARD_SOLID_COLORS
+import com.er.forever.core.ui.theme.HOME_CARD_TEXT_COLORS
+import com.er.forever.core.ui.theme.HomeCardBgType
+import com.er.forever.core.ui.theme.HomeCardStyle
+import com.er.forever.core.ui.theme.HomeCardTextColorMode
+import com.er.forever.core.ui.theme.parseColorOrDefault
+import com.er.forever.core.ui.theme.resolveCardTextColors
+import com.er.forever.core.update.UpdateDialog
+import com.er.forever.core.util.DateCalculator
+import java.io.File
+import com.er.forever.feature.album.AlbumScreen
+import java.time.Instant
+import java.time.ZoneOffset
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileScreen(
+    onLogout: () -> Unit,
+    viewModel: ProfileViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showEditProfile by remember { mutableStateOf(false) }
+    var showEditHomeTitle by remember { mutableStateOf(false) }
+    var showAlbum by remember { mutableStateOf(false) }
+    var showChangePassword by remember { mutableStateOf(false) }
+    var showCardStyleSheet by remember { mutableStateOf(false) }
+    var showBackupSheet by remember { mutableStateOf(false) }
+    var showServerDialog by remember { mutableStateOf(false) }
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    var lastVersionTapAt by remember { mutableLongStateOf(0L) }
+
+    if (showAlbum) {
+        AlbumScreen(onBack = { showAlbum = false })
+        return
+    }
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.uploadAvatar(uri)
+        }
+    }
+
+    LaunchedEffect(state.message, state.errorMessage) {
+        val text = state.errorMessage ?: state.message
+        if (!text.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(text)
+            viewModel.clearMessage()
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        contentWindowInsets = WindowInsets(0)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "我的",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .clickable(enabled = !state.isUploadingAvatar) {
+                                avatarPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!state.selfAvatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = state.selfAvatarUrl,
+                                contentDescription = "我的头像",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = state.selfNickname.ifBlank { "我" }.take(1),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (state.isUploadingAvatar) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = state.selfNickname.ifBlank { "未设置昵称" },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (state.selfEmail.isNotBlank()) {
+                            Text(
+                                text = state.selfEmail,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (state.partnerNickname.isNotBlank()) {
+                            Text(
+                                text = "伴侣：${state.partnerNickname}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = { showEditProfile = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "编辑个人信息",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "主题与外观",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ErThemePalette.entries.forEach { palette ->
+                            val selected = palette == state.themePalette
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { viewModel.selectThemePalette(palette) }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.previewColor)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(
+                                                    width = 2.dp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    shape = CircleShape
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = "当前主题",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = palette.displayName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ErThemeMode.entries.forEach { mode ->
+                            val selected = mode == state.themeMode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    .clickable { viewModel.selectThemeMode(mode) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { showCardStyleSheet = true },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "首页天数卡片背景",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = state.homeCardStyle.summaryText(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { showAlbum = true },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "我们的相册",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "自动聚合日记里的每一张合照与风景",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { showEditHomeTitle = true },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "首页顶栏文字",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "当前：${state.homeTitle}（修改后双方同步）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { showChangePassword = true },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "修改密码",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "通过绑定邮箱验证码安全修改",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "消息推送通知",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "新日记、评论、打卡与用券实时提醒",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.pushEnabled,
+                            onCheckedChange = viewModel::setPushEnabled
+                        )
+                    }
+
+                    TextButton(
+                        onClick = viewModel::sendTestPush,
+                        enabled = !state.isSaving
+                    ) {
+                        Text("发送测试推送")
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { viewModel.clearImageCache() },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "清理本地图片缓存",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "当前占用 ${state.cacheSizeText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "清理",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { showBackupSheet = true },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "数据备份与恢复",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "导出 JSON 备份或增量恢复历史数据",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "版本与检查更新",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "当前版本 ${state.versionText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val now = System.currentTimeMillis()
+                                    versionTapCount = if (now - lastVersionTapAt > 2_000L) 1 else versionTapCount + 1
+                                    lastVersionTapAt = now
+                                    if (versionTapCount >= 5) {
+                                        versionTapCount = 0
+                                        showServerDialog = true
+                                    }
+                                }
+                                .padding(vertical = 2.dp)
+                        )
+                    }
+                    if (state.isCheckingUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(
+                            text = "检查更新",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.checkForUpdate() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = { showLogoutConfirm = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                )
+            ) {
+                Text("退出登录")
+            }
+        }
+    }
+
+    if (showEditProfile) {
+        ProfileEditorDialog(
+            initialNickname = state.selfNickname,
+            initialBirthday = state.selfBirthday,
+            initialBirthdayLunar = state.selfBirthdayLunar,
+            isSaving = state.isSaving,
+            onDismiss = { showEditProfile = false },
+            onSave = { nickname, birthday, birthdayLunar ->
+                viewModel.updateProfile(nickname, birthday, birthdayLunar) {
+                    showEditProfile = false
+                }
+            }
+        )
+    }
+
+    if (showChangePassword) {
+        ChangePasswordDialog(
+            email = state.selfEmail,
+            countdown = state.passwordCodeCountdown,
+            isSendingCode = state.isSendingPasswordCode,
+            isSaving = state.isSaving,
+            onSendCode = viewModel::sendChangePasswordCode,
+            onDismiss = { showChangePassword = false },
+            onSubmit = { code, newPwd, confirmPwd ->
+                viewModel.changePassword(code, newPwd, confirmPwd) {
+                    showChangePassword = false
+                }
+            }
+        )
+    }
+
+    if (showCardStyleSheet) {
+        HomeCardStyleSheet(
+            style = state.homeCardStyle,
+            selfNickname = state.selfNickname,
+            partnerNickname = state.partnerNickname,
+            isSaving = state.isSaving,
+            onUpdateStyle = viewModel::updateHomeCardStyle,
+            onPickImage = { uri -> viewModel.saveHomeCardImage(uri, state.homeCardStyle) },
+            onResetDefault = { viewModel.updateHomeCardStyle(HomeCardStyle()) },
+            onDismiss = { showCardStyleSheet = false }
+        )
+    }
+
+    if (showBackupSheet) {
+        BackupRestoreSheet(
+            isBusy = state.isBackupBusy,
+            onExportToUri = { uri, modules ->
+                viewModel.exportBackupToUri(uri, modules) {
+                    showBackupSheet = false
+                }
+            },
+            onPickImportUri = { uri ->
+                viewModel.parseBackupFromUri(uri)
+            },
+            onDismiss = { if (!state.isBackupBusy) showBackupSheet = false }
+        )
+    }
+
+    state.importPreview?.let { preview ->
+        ImportPreviewDialog(
+            preview = preview,
+            isBusy = state.isBackupBusy,
+            onDismiss = viewModel::dismissImportPreview,
+            onConfirm = {
+                viewModel.confirmImportBackup {
+                    showBackupSheet = false
+                }
+            }
+        )
+    }
+
+    if (showServerDialog) {
+        ServerUrlEditorDialog(
+            initialUrl = state.baseUrl,
+            onDismiss = { showServerDialog = false },
+            onSave = { url ->
+                viewModel.updateBaseUrl(url) {
+                    showServerDialog = false
+                }
+            }
+        )
+    }
+
+    state.availableUpdate?.let { version ->
+        UpdateDialog(
+            version = version,
+            updateManager = viewModel.updateManager,
+            onDismiss = viewModel::dismissUpdateDialog
+        )
+    }
+
+    if (showEditHomeTitle) {
+        HomeTitleEditorDialog(
+            initialTitle = state.homeTitle,
+            isSaving = state.isSaving,
+            onDismiss = { showEditHomeTitle = false },
+            onSave = { newTitle ->
+                viewModel.updateHomeTitle(newTitle) {
+                    showEditHomeTitle = false
+                }
+            }
+        )
+    }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text("确认退出登录？") },
+            text = { Text("退出后将清除本地登录凭证与只读缓存。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutConfirm = false
+                        onLogout()
+                    }
+                ) {
+                    Text("退出", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HomeTitleEditorDialog(
+    initialTitle: String,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var title by remember { mutableStateOf(initialTitle) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("修改首页顶栏文字") },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { if (it.length <= 20) title = it },
+                label = { Text("文字（最多 20 字，留空恢复默认「贰」）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(title) },
+                enabled = !isSaving
+            ) { Text(if (isSaving) "保存中..." else "保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileEditorDialog(
+    initialNickname: String,
+    initialBirthday: String,
+    initialBirthdayLunar: Boolean,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (nickname: String, birthday: String, birthdayLunar: Boolean) -> Unit
+) {
+    var nickname by remember { mutableStateOf(initialNickname) }
+    var birthday by remember { mutableStateOf(initialBirthday) }
+    var birthdayLunar by remember { mutableStateOf(initialBirthdayLunar) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("编辑个人信息") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it },
+                    label = { Text("昵称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = birthday,
+                    onValueChange = { birthday = it },
+                    label = { Text("生日（可选，YYYY-MM-DD）") },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = { showDatePicker = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarMonth,
+                                contentDescription = "选择生日",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("农历生日", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = birthdayLunar, onCheckedChange = { birthdayLunar = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(nickname, birthday, birthdayLunar) },
+                enabled = !isSaving
+            ) {
+                Text(if (isSaving) "保存中..." else "保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+
+    if (showDatePicker) {
+        val initialMillis = DateCalculator.parseLocalDateOrNull(birthday)
+            ?.atStartOfDay(ZoneOffset.UTC)
+            ?.toInstant()
+            ?.toEpochMilli()
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            birthday = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                                .toString()
+                        }
+                        showDatePicker = false
+                    }
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("取消") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    email: String,
+    countdown: Int,
+    isSendingCode: Boolean,
+    isSaving: Boolean,
+    onSendCode: () -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: (code: String, newPassword: String, confirmPassword: String) -> Unit
+) {
+    var code by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("修改密码") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "验证邮箱：${email.ifBlank { "未获取到邮箱" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
+                        label = { Text("邮箱验证码") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = onSendCode,
+                        enabled = !isSendingCode && countdown == 0
+                    ) {
+                        Text(
+                            when {
+                                isSendingCode -> "发送中"
+                                countdown > 0 -> "${countdown}s"
+                                else -> "发送"
+                            }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = { Text("新密码（至少 8 位）") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = { Text("确认新密码") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSubmit(code, newPassword, confirmPassword) },
+                enabled = !isSaving
+            ) {
+                Text(if (isSaving) "保存中..." else "确认修改")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ServerUrlEditorDialog(
+    initialUrl: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var serverUrl by remember { mutableStateOf(initialUrl) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("服务器设置") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "当前连接的 PocketBase 地址：",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text("服务器地址") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(serverUrl) }) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeCardStyleSheet(
+    style: HomeCardStyle,
+    selfNickname: String,
+    partnerNickname: String,
+    isSaving: Boolean,
+    onUpdateStyle: (HomeCardStyle) -> Unit,
+    onPickImage: (android.net.Uri) -> Unit,
+    onResetDefault: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickImage(uri)
+        }
+    }
+    var customColorInput by remember(style.colorHex) { mutableStateOf(style.colorHex) }
+
+    val defaultGradient = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.secondaryContainer
+        )
+    )
+    val previewColors = resolveCardTextColors(
+        style = style,
+        defaultPrimary = MaterialTheme.colorScheme.primary,
+        defaultTitle = MaterialTheme.colorScheme.onPrimaryContainer,
+        defaultSubtitle = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "自定义首页天数卡片",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            // 实时效果预览
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(128.dp)
+                    .then(
+                        if (style.effectGlass) {
+                            Modifier.border(
+                                width = 1.2.dp,
+                                color = Color.White.copy(alpha = 0.5f),
+                                shape = MaterialTheme.shapes.extraLarge
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clip(MaterialTheme.shapes.extraLarge)
+            ) {
+                val bgMod = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = if (style.effectTransparent) 0.62f else 1f }
+                    .then(if (style.effectBlur) Modifier.blur(12.dp) else Modifier)
+
+                when (style.bgType) {
+                    HomeCardBgType.DEFAULT -> Box(modifier = bgMod.background(defaultGradient))
+                    HomeCardBgType.COLOR -> Box(
+                        modifier = bgMod.background(
+                            parseColorOrDefault(style.colorHex, MaterialTheme.colorScheme.primaryContainer)
+                        )
+                    )
+                    HomeCardBgType.GRADIENT -> {
+                        val opt = HOME_CARD_GRADIENTS.firstOrNull { it.key == style.gradientKey }
+                            ?: HOME_CARD_GRADIENTS.first()
+                        Box(
+                            modifier = bgMod.background(
+                                Brush.linearGradient(opt.colors.map { Color(it) })
+                            )
+                        )
+                    }
+                    HomeCardBgType.IMAGE -> {
+                        val file = style.imagePath.takeIf { it.isNotBlank() }?.let { File(it) }
+                        if (file != null && file.exists()) {
+                            AsyncImage(
+                                model = file,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = bgMod
+                            )
+                        } else {
+                            Box(modifier = bgMod.background(defaultGradient))
+                        }
+                    }
+                }
+
+                if (previewColors.needsDarkScrim) {
+                    Box(modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.24f)))
+                } else if (previewColors.needsLightScrim) {
+                    Box(modifier = Modifier.matchParentSize().background(Color.White.copy(alpha = 0.24f)))
+                }
+
+                if (style.effectFrosted) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color.White.copy(alpha = 0.26f))
+                    )
+                }
+
+                if (style.effectGlass) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.32f),
+                                        Color.White.copy(alpha = 0.05f),
+                                        Color.White.copy(alpha = 0.16f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = selfNickname.ifBlank { "我" },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = previewColors.title,
+                            modifier = Modifier.weight(1f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = null,
+                            tint = previewColors.heart,
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp)
+                                .size(22.dp)
+                        )
+                        Text(
+                            text = partnerNickname.ifBlank { "TA" },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = previewColors.title,
+                            modifier = Modifier.weight(1f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Start
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "在一起第 520 天",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = previewColors.primary
+                    )
+                    Text(
+                        text = "始于 2024-05-20",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = previewColors.subtitle
+                    )
+                }
+            }
+
+            // 1. 背景类型选择
+            Text(
+                text = "背景类型",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HomeCardBgType.entries.forEach { bgType ->
+                    val selected = style.bgType == bgType
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .clickable { onUpdateStyle(style.copy(bgType = bgType)) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = bgType.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            when (style.bgType) {
+                HomeCardBgType.DEFAULT -> {
+                    Text(
+                        text = "随当前主题配色自动呈现柔和渐变。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                HomeCardBgType.IMAGE -> {
+                    OutlinedButton(
+                        onClick = {
+                            imagePicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isSaving,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isSaving) "正在处理图片..." else "从相册选择图片")
+                    }
+                }
+                HomeCardBgType.COLOR -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HOME_CARD_SOLID_COLORS.forEach { opt ->
+                            val selected = style.colorHex.equals(opt.hex, ignoreCase = true)
+                            val swatch = parseColorOrDefault(opt.hex, Color.LightGray)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        customColorInput = opt.hex
+                                        onUpdateStyle(style.copy(bgType = HomeCardBgType.COLOR, colorHex = opt.hex))
+                                    }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = customColorInput,
+                            onValueChange = { customColorInput = it },
+                            label = { Text("自定义 Hex 颜色（如 #FDE8EC）") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                onUpdateStyle(
+                                    style.copy(
+                                        bgType = HomeCardBgType.COLOR,
+                                        colorHex = customColorInput.trim()
+                                    )
+                                )
+                            }
+                        ) {
+                            Text("应用")
+                        }
+                    }
+                }
+                HomeCardBgType.GRADIENT -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HOME_CARD_GRADIENTS.forEach { grad ->
+                            val selected = style.gradientKey == grad.key
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onUpdateStyle(
+                                            style.copy(
+                                                bgType = HomeCardBgType.GRADIENT,
+                                                gradientKey = grad.key
+                                            )
+                                        )
+                                    }
+                                    .padding(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 64.dp, height = 40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            Brush.linearGradient(grad.colors.map { Color(it) })
+                                        )
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(
+                                                    2.dp,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                )
+                                Text(
+                                    text = grad.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. 质感特效（可多选叠加）
+            Text(
+                text = "质感特效（可多选叠加）",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val effects = listOf(
+                    Triple("模糊", style.effectBlur) { v: Boolean -> onUpdateStyle(style.copy(effectBlur = v)) },
+                    Triple("透明", style.effectTransparent) { v: Boolean -> onUpdateStyle(style.copy(effectTransparent = v)) },
+                    Triple("玻璃", style.effectGlass) { v: Boolean -> onUpdateStyle(style.copy(effectGlass = v)) },
+                    Triple("磨砂", style.effectFrosted) { v: Boolean -> onUpdateStyle(style.copy(effectFrosted = v)) }
+                )
+                effects.forEach { (label, checked, onToggle) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (checked) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .clickable { onToggle(!checked) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (checked) "✓ $label" else label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (checked) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // 3. 文字颜色
+            Text(
+                text = "卡片文字颜色",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HomeCardTextColorMode.entries.forEach { mode ->
+                    val selected = style.textColorMode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .clickable { onUpdateStyle(style.copy(textColorMode = mode)) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = mode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (style.textColorMode == HomeCardTextColorMode.CUSTOM) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HOME_CARD_TEXT_COLORS.forEach { opt ->
+                        val selected = style.customTextColorHex.equals(opt.hex, ignoreCase = true)
+                        val swatch = parseColorOrDefault(opt.hex, Color.Black)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onUpdateStyle(
+                                        style.copy(
+                                            textColorMode = HomeCardTextColorMode.CUSTOM,
+                                            customTextColorHex = opt.hex
+                                        )
+                                    )
+                                }
+                                .padding(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    )
+                            )
+                            Text(
+                                text = opt.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onResetDefault,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("恢复默认")
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("完成")
+                }
+            }
+        }
+    }
+}
+
+private val BACKUP_MODULE_OPTIONS = listOf(
+    "anniversaries" to "纪念日与在一起日期",
+    "moods" to "心情历史",
+    "diaries" to "日记、评论与回应（私密仅本人）",
+    "pins" to "地图足迹",
+    "house_tasks" to "待办与家务打卡",
+    "house_economy" to "积分流水、奖励与券包"
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackupRestoreSheet(
+    isBusy: Boolean,
+    onExportToUri: (android.net.Uri, List<String>) -> Unit,
+    onPickImportUri: (android.net.Uri) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedModules by remember {
+        mutableStateOf(BACKUP_MODULE_OPTIONS.map { it.first }.toSet())
+    }
+
+    val createDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            onExportToUri(uri, selectedModules.toList())
+        }
+    }
+
+    val openDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onPickImportUri(uri)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "数据备份与恢复",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "勾选要导出的模块，备份为轻量 JSON 文件（含图片链接）；导入时会自动跳过重复数据，安全增量恢复。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BACKUP_MODULE_OPTIONS.forEach { (key, label) ->
+                    val checked = key in selectedModules
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            )
+                            .clickable {
+                                selectedModules = if (checked) {
+                                    selectedModules - key
+                                } else {
+                                    selectedModules + key
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (checked) "已选" else "未选",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (checked) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    val dateTag = java.time.LocalDate.now().toString().replace("-", "")
+                    createDocLauncher.launch("er-backup-$dateTag.json")
+                },
+                enabled = !isBusy && selectedModules.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isBusy) "处理中..." else "导出为 JSON 文件")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    openDocLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("选择 JSON 备份文件导入")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportPreviewDialog(
+    preview: BackupPreviewSummary,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        title = { Text("确认导入备份？") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (preview.exportedAt.isNotBlank()) {
+                    Text(
+                        text = "备份时间：${preview.exportedAt}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "共检测到 ${preview.totalRecords} 条记录：",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                preview.moduleCounts.forEach { (name, count) ->
+                    Text(
+                        text = "• $name：$count 条",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "导入策略：增量合并，已存在的记录会自动跳过，不会覆盖当前数据。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = !isBusy
+            ) {
+                Text(if (isBusy) "导入中..." else "确认导入")
+            }
+        },
+        dismissButton = {
+            if (!isBusy) {
+                TextButton(onClick = onDismiss) {
+                    Text("取消")
+                }
+            }
+        }
+    )
+}

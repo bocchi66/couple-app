@@ -1,0 +1,15 @@
+services:
+  pocketbase:
+    build: .
+    container_name: er-pocketbase
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./pb_data:/pb/pb_data
+      - ./pb_hooks:/pb/pb_hooks
+      - ./pb_migrations:/pb/pb_migrations
+      - ./pb_public:/pb/pb_public
+    mem_limit: 512m

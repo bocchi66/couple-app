@@ -1,0 +1,11 @@
+# 复制或合并到 android/local.properties（该文件已在 .gitignore 中忽略）
+# sdk.dir=你的 Android SDK 路径
+
+# 默认服务端 HTTPS 地址
+ER_DEFAULT_BASE_URL=https://api.yourdomain.com/
+
+# 极光推送 AppKey
+JPUSH_APPKEY=YOUR_JPUSH_APPKEY
+
+# 高德地图 Android Key
+AMAP_API_KEY=YOUR_AMAP_API_KEY

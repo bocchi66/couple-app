@@ -1,0 +1,25 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+*.hprof
+.cxx/
+captures/
+*.jks
+*.keystore
+keystore.properties
+android/keystore/
+
+# Server secrets & runtime data
+server/.env
+server/pb_data/
+server/backups/
+server/caddy_data/
+server/caddy_config/
+
+# OS
+.DS_Store
+Thumbs.db
