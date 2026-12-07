@@ -203,3 +203,17 @@ Windows PowerShell 可使用 `.\gradlew.bat :app:assembleDebug :app:assembleRele
 2. 将 APK 上传至对象存储或 CDN，获取直链。
 3. 登录 PocketBase 后台，在 `app_versions` 表中新增记录（`version_code`、`version_name`、`apk_url`、`changelog`、`force`）。
 4. 客户端首页启动静默检测、「我的 -> 检查更新」以及 `https://<你的域名>/` 发布页都会自动读取最新版本。
+
+
+---
+
+## 💗 赞助支持
+
+如果这个项目对你有帮助，欢迎请作者喝杯奶茶，支持项目持续维护与更新：
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/qrcode/weixin.png" width="220" alt="微信赞赏码" /><br /><sub><b>微信赞赏</b></sub></td>
+    <td align="center"><img src="docs/qrcode/alipay.jpg" width="220" alt="支付宝收款码" /><br /><sub><b>支付宝</b></sub></td>
+  </tr>
+</table>
