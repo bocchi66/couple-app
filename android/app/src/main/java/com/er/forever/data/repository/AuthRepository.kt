@@ -11,14 +11,18 @@ import com.er.forever.core.database.entity.CoupleEntity
 import com.er.forever.core.database.entity.UserEntity
 import com.er.forever.core.datastore.SessionManager
 import com.er.forever.core.datastore.SessionState
+import com.er.forever.core.model.CustomMoodItem
+import com.er.forever.core.model.PersonalizationDefaults
 import com.er.forever.core.network.PocketBaseApi
 import com.er.forever.core.network.dto.ChangePasswordWithCodeRequest
+import com.er.forever.core.network.dto.CoupleDto
 import com.er.forever.core.network.dto.CoupleMeResponse
 import com.er.forever.core.network.dto.InviteResponse
 import com.er.forever.core.network.dto.JoinCoupleRequest
 import com.er.forever.core.network.dto.LoginRequest
 import com.er.forever.core.network.dto.RegisterWithCodeRequest
 import com.er.forever.core.network.dto.SendEmailCodeRequest
+import com.er.forever.core.network.dto.UpdateCustomTagsRequest
 import com.er.forever.core.network.dto.UpdateHomeTitleRequest
 import com.er.forever.core.network.dto.UpdateProfileRequest
 import com.er.forever.core.network.dto.UserDto
@@ -157,7 +161,25 @@ class AuthRepository @Inject constructor(
 
     suspend fun updateHomeTitle(title: String): Result<Unit> = runCatching {
         val response = api.updateHomeTitle(UpdateHomeTitleRequest(homeTitle = title.trim().take(20)))
-        val couple = response.couple
+        upsertCoupleDto(response.couple, pairedFallback = null)
+    }
+
+    suspend fun updateCustomTags(
+        customMoods: List<CustomMoodItem>? = null,
+        diaryMoodTags: List<String>? = null,
+        diaryWeatherTags: List<String>? = null
+    ): Result<Unit> = runCatching {
+        val response = api.updateCustomTags(
+            UpdateCustomTagsRequest(
+                customMoods = customMoods,
+                diaryMoodTags = diaryMoodTags,
+                diaryWeatherTags = diaryWeatherTags
+            )
+        )
+        upsertCoupleDto(response.couple, pairedFallback = null)
+    }
+
+    private suspend fun upsertCoupleDto(couple: CoupleDto, pairedFallback: Boolean?) {
         coupleDao.upsertCouple(
             CoupleEntity(
                 id = couple.id,
@@ -166,8 +188,11 @@ class AuthRepository @Inject constructor(
                 startDate = couple.startDate,
                 inviteCode = couple.inviteCode,
                 inviteExpires = couple.inviteExpires,
-                paired = couple.userA.isNotBlank() && couple.userB.isNotBlank(),
-                homeTitle = couple.homeTitle
+                paired = pairedFallback ?: (couple.userA.isNotBlank() && couple.userB.isNotBlank()),
+                homeTitle = couple.homeTitle,
+                customMoodsJson = PersonalizationDefaults.encodeCustomMoods(couple.customMoods),
+                diaryMoodTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryMoodTags),
+                diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
             )
         )
     }
@@ -249,18 +274,7 @@ class AuthRepository @Inject constructor(
         val couple = me.couple
         if (couple != null) {
             sessionManager.updateCoupleId(couple.id)
-            coupleDao.upsertCouple(
-                CoupleEntity(
-                    id = couple.id,
-                    userA = couple.userA,
-                    userB = couple.userB,
-                    startDate = couple.startDate,
-                    inviteCode = couple.inviteCode,
-                    inviteExpires = couple.inviteExpires,
-                    paired = me.paired,
-                    homeTitle = couple.homeTitle
-                )
-            )
+            upsertCoupleDto(couple, pairedFallback = me.paired)
         } else {
             sessionManager.updateCoupleId("")
             coupleDao.clearCouples()

@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import coil3.imageLoader
 import com.er.forever.BuildConfig
 import com.er.forever.core.datastore.SessionManager
+import com.er.forever.core.model.CustomMoodItem
+import com.er.forever.core.model.HomeModuleConfig
+import com.er.forever.core.model.PersonalizationDefaults
 import com.er.forever.core.network.NetworkErrorMapper
 import com.er.forever.core.network.PocketBaseApi
 import com.er.forever.core.network.dto.AppVersionDto
@@ -62,6 +65,10 @@ data class ProfileUiState(
     val themePalette: ErThemePalette = ErThemePalette.ROSE,
     val themeMode: ErThemeMode = ErThemeMode.SYSTEM,
     val homeCardStyle: HomeCardStyle = HomeCardStyle(),
+    val homeLayout: List<HomeModuleConfig> = PersonalizationDefaults.DEFAULT_HOME_LAYOUT,
+    val customMoods: List<CustomMoodItem> = PersonalizationDefaults.DEFAULT_HOME_MOODS,
+    val diaryMoodTags: List<String> = PersonalizationDefaults.DEFAULT_DIARY_MOOD_TAGS,
+    val diaryWeatherTags: List<String> = PersonalizationDefaults.DEFAULT_DIARY_WEATHER_TAGS,
     val pushEnabled: Boolean = true,
     val cacheSizeText: String = "0.0 MB",
     val versionText: String = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
@@ -136,6 +143,16 @@ class ProfileViewModel @Inject constructor(
             themePalette = ErThemePalette.fromKey(session.themePalette),
             themeMode = ErThemeMode.fromKey(session.themeMode),
             homeCardStyle = session.homeCardStyle,
+            homeLayout = PersonalizationDefaults.decodeHomeLayout(session.homeLayoutJson),
+            customMoods = PersonalizationDefaults.decodeCustomMoods(couple?.customMoodsJson.orEmpty()),
+            diaryMoodTags = PersonalizationDefaults.decodeStringTags(
+                couple?.diaryMoodTagsJson.orEmpty(),
+                PersonalizationDefaults.DEFAULT_DIARY_MOOD_TAGS
+            ),
+            diaryWeatherTags = PersonalizationDefaults.decodeStringTags(
+                couple?.diaryWeatherTagsJson.orEmpty(),
+                PersonalizationDefaults.DEFAULT_DIARY_WEATHER_TAGS
+            ),
             pushEnabled = session.pushEnabled
         )
     }
@@ -631,6 +648,66 @@ class ProfileViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    fun toggleHomeModuleVisibility(key: String) {
+        val updated = uiState.value.homeLayout.map {
+            if (it.key == key) it.copy(visible = !it.visible) else it
+        }
+        viewModelScope.launch {
+            sessionManager.updateHomeLayout(PersonalizationDefaults.encodeHomeLayout(updated))
+        }
+    }
+
+    fun moveHomeModule(key: String, delta: Int) {
+        val current = uiState.value.homeLayout.toMutableList()
+        val idx = current.indexOfFirst { it.key == key }
+        val target = idx + delta
+        if (idx == -1 || target !in current.indices) return
+        val item = current.removeAt(idx)
+        current.add(target, item)
+        viewModelScope.launch {
+            sessionManager.updateHomeLayout(PersonalizationDefaults.encodeHomeLayout(current))
+        }
+    }
+
+    fun resetHomeLayout() {
+        viewModelScope.launch {
+            sessionManager.updateHomeLayout("")
+            controlState.update { it.copy(message = "已恢复默认首页布局") }
+        }
+    }
+
+    fun saveCustomMoods(items: List<CustomMoodItem>, onDone: () -> Unit) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, message = null, errorMessage = null) }
+            authRepository.updateCustomTags(customMoods = items.take(8))
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "自定义心情已同步") }
+                    onDone()
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(isSaving = false, errorMessage = NetworkErrorMapper.toMessage(throwable))
+                    }
+                }
+        }
+    }
+
+    fun saveDiaryTags(moods: List<String>, weathers: List<String>, onDone: () -> Unit) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, message = null, errorMessage = null) }
+            authRepository.updateCustomTags(diaryMoodTags = moods, diaryWeatherTags = weathers)
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "日记标签已同步") }
+                    onDone()
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(isSaving = false, errorMessage = NetworkErrorMapper.toMessage(throwable))
+                    }
+                }
         }
     }
 }

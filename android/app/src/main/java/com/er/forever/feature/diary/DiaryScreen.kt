@@ -308,6 +308,8 @@ fun DiaryScreen(
             isPublishing = state.isPublishing,
             progressText = state.uploadProgressText,
             availablePins = state.availablePins,
+            moodTags = state.diaryMoodTags,
+            weatherTags = state.diaryWeatherTags,
             onDismiss = { if (!state.isPublishing) showComposer = false },
             onPublish = { content, mood, weather, uris, isPrivate, diaryDate, pinId ->
                 viewModel.publishDiary(
@@ -687,6 +689,8 @@ private fun DiaryComposerSheet(
     isPublishing: Boolean,
     progressText: String?,
     availablePins: List<PinSummary>,
+    moodTags: List<String>,
+    weatherTags: List<String>,
     onDismiss: () -> Unit,
     onPublish: (
         content: String,
@@ -698,9 +702,11 @@ private fun DiaryComposerSheet(
         pinId: String
     ) -> Unit
 ) {
+    val activeMoods = moodTags.ifEmpty { DIARY_MOODS }
+    val activeWeathers = weatherTags.ifEmpty { DIARY_WEATHERS }
     var content by remember { mutableStateOf("") }
-    var selectedMood by remember { mutableStateOf(DIARY_MOODS.first()) }
-    var selectedWeather by remember { mutableStateOf(DIARY_WEATHERS.first()) }
+    var selectedMood by remember { mutableStateOf(activeMoods.first()) }
+    var selectedWeather by remember { mutableStateOf(activeWeathers.first()) }
     var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var isPrivate by remember { mutableStateOf(false) }
     var selectedPinId by remember { mutableStateOf("") }
@@ -746,7 +752,7 @@ private fun DiaryComposerSheet(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DIARY_MOODS.forEach { m ->
+                activeMoods.forEach { m ->
                     SelectableChip(
                         text = m,
                         selected = selectedMood == m,
@@ -761,7 +767,7 @@ private fun DiaryComposerSheet(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DIARY_WEATHERS.forEach { w ->
+                activeWeathers.forEach { w ->
                     SelectableChip(
                         text = w,
                         selected = selectedWeather == w,

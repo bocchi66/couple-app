@@ -119,6 +119,16 @@ routerAdd("POST", "/api/couple/join", (e) => {
 
     function serializeCouple(record) {
         if (!record) return null;
+        function parseJsonArray(field) {
+            try {
+                const raw = record.getString(field);
+                if (!raw || raw === "null") return [];
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
+            }
+        }
         return {
             id: record.id,
             user_a: record.getString("user_a"),
@@ -127,6 +137,9 @@ routerAdd("POST", "/api/couple/join", (e) => {
             invite_expires: record.getString("invite_expires"),
             start_date: record.getString("start_date"),
             home_title: record.getString("home_title"),
+            custom_moods: parseJsonArray("custom_moods"),
+            diary_mood_tags: parseJsonArray("diary_mood_tags"),
+            diary_weather_tags: parseJsonArray("diary_weather_tags"),
         };
     }
 
@@ -245,6 +258,16 @@ routerAdd("GET", "/api/couple/me", (e) => {
 
     function serializeCouple(record) {
         if (!record) return null;
+        function parseJsonArray(field) {
+            try {
+                const raw = record.getString(field);
+                if (!raw || raw === "null") return [];
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
+            }
+        }
         return {
             id: record.id,
             user_a: record.getString("user_a"),
@@ -253,6 +276,9 @@ routerAdd("GET", "/api/couple/me", (e) => {
             invite_expires: record.getString("invite_expires"),
             start_date: record.getString("start_date"),
             home_title: record.getString("home_title"),
+            custom_moods: parseJsonArray("custom_moods"),
+            diary_mood_tags: parseJsonArray("diary_mood_tags"),
+            diary_weather_tags: parseJsonArray("diary_weather_tags"),
         };
     }
 
@@ -330,6 +356,9 @@ routerAdd("POST", "/api/couple/start-date", (e) => {
                 invite_expires: coupleRecord.getString("invite_expires"),
                 start_date: coupleRecord.getString("start_date"),
                 home_title: coupleRecord.getString("home_title"),
+                custom_moods: (() => { try { return JSON.parse(coupleRecord.getString("custom_moods") || "[]") || []; } catch (_) { return []; } })(),
+                diary_mood_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_mood_tags") || "[]") || []; } catch (_) { return []; } })(),
+                diary_weather_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_weather_tags") || "[]") || []; } catch (_) { return []; } })(),
             },
         });
     } catch (err) {
@@ -368,10 +397,92 @@ routerAdd("POST", "/api/couple/home-title", (e) => {
                 invite_expires: coupleRecord.getString("invite_expires"),
                 start_date: coupleRecord.getString("start_date"),
                 home_title: coupleRecord.getString("home_title"),
+                custom_moods: (() => { try { return JSON.parse(coupleRecord.getString("custom_moods") || "[]") || []; } catch (_) { return []; } })(),
+                diary_mood_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_mood_tags") || "[]") || []; } catch (_) { return []; } })(),
+                diary_weather_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_weather_tags") || "[]") || []; } catch (_) { return []; } })(),
             },
         });
     } catch (err) {
         $app.logger().error("POST /api/couple/home-title failed", "error", String(err));
         return e.internalServerError("更新顶栏文字失败，请稍后重试", null);
+    }
+}, $apis.requireAuth());
+
+// POST /api/couple/custom-tags
+// 保存双人共用的自定义心情选项与日记标签
+routerAdd("POST", "/api/couple/custom-tags", (e) => {
+    const auth = e.auth;
+    if (!auth) {
+        return e.unauthorizedError("请先登录", null);
+    }
+
+    const coupleId = auth.getString("couple");
+    if (!coupleId) {
+        return e.badRequestError("尚未绑定伴侣", null);
+    }
+
+    const body = e.requestInfo().body || {};
+
+    function parseJsonArray(record, field) {
+        try {
+            const raw = record.getString(field);
+            if (!raw || raw === "null") return [];
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    try {
+        const coupleRecord = $app.findRecordById("couples", coupleId);
+
+        if (Array.isArray(body.custom_moods)) {
+            const cleanedMoods = body.custom_moods
+                .slice(0, 8)
+                .map((item, idx) => ({
+                    key: String((item && item.key) || ("custom_" + (idx + 1))).trim().slice(0, 24),
+                    emoji: String((item && item.emoji) || "💗").trim().slice(0, 8) || "💗",
+                    label: String((item && item.label) || "").trim().slice(0, 12),
+                }))
+                .filter((item) => item.key && item.label);
+            coupleRecord.set("custom_moods", cleanedMoods);
+        }
+
+        if (Array.isArray(body.diary_mood_tags)) {
+            const cleanedDiaryMoods = body.diary_mood_tags
+                .slice(0, 16)
+                .map((s) => String(s || "").trim().slice(0, 12))
+                .filter(Boolean);
+            coupleRecord.set("diary_mood_tags", cleanedDiaryMoods);
+        }
+
+        if (Array.isArray(body.diary_weather_tags)) {
+            const cleanedWeathers = body.diary_weather_tags
+                .slice(0, 16)
+                .map((s) => String(s || "").trim().slice(0, 12))
+                .filter(Boolean);
+            coupleRecord.set("diary_weather_tags", cleanedWeathers);
+        }
+
+        $app.save(coupleRecord);
+
+        return e.json(200, {
+            couple: {
+                id: coupleRecord.id,
+                user_a: coupleRecord.getString("user_a"),
+                user_b: coupleRecord.getString("user_b"),
+                invite_code: coupleRecord.getString("invite_code"),
+                invite_expires: coupleRecord.getString("invite_expires"),
+                start_date: coupleRecord.getString("start_date"),
+                home_title: coupleRecord.getString("home_title"),
+                custom_moods: parseJsonArray(coupleRecord, "custom_moods"),
+                diary_mood_tags: parseJsonArray(coupleRecord, "diary_mood_tags"),
+                diary_weather_tags: parseJsonArray(coupleRecord, "diary_weather_tags"),
+            },
+        });
+    } catch (err) {
+        $app.logger().error("POST /api/couple/custom-tags failed", "error", String(err));
+        return e.internalServerError("保存自定义标签失败，请稍后重试", null);
     }
 }, $apis.requireAuth());

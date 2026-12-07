@@ -1,5 +1,6 @@
 package com.er.forever.core.network.dto
 
+import com.er.forever.core.model.CustomMoodItem
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -78,7 +79,22 @@ data class CoupleDto(
     @SerialName("invite_code") val inviteCode: String = "",
     @SerialName("invite_expires") val inviteExpires: String = "",
     @SerialName("start_date") val startDate: String = "",
-    @SerialName("home_title") val homeTitle: String = ""
+    @SerialName("home_title") val homeTitle: String = "",
+    @SerialName("custom_moods") val customMoods: List<CustomMoodItem> = emptyList(),
+    @SerialName("diary_mood_tags") val diaryMoodTags: List<String> = emptyList(),
+    @SerialName("diary_weather_tags") val diaryWeatherTags: List<String> = emptyList()
+)
+
+@Serializable
+data class UpdateCustomTagsRequest(
+    @SerialName("custom_moods") val customMoods: List<CustomMoodItem>? = null,
+    @SerialName("diary_mood_tags") val diaryMoodTags: List<String>? = null,
+    @SerialName("diary_weather_tags") val diaryWeatherTags: List<String>? = null
+)
+
+@Serializable
+data class UpdateCustomTagsResponse(
+    val couple: CoupleDto
 )
 
 @Serializable

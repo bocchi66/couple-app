@@ -11,6 +11,7 @@ import com.er.forever.core.database.entity.CouponEntity
 import com.er.forever.core.database.entity.MoodEntity
 import com.er.forever.core.database.entity.UserEntity
 import com.er.forever.core.datastore.SessionManager
+import com.er.forever.core.model.PersonalizationDefaults
 import com.er.forever.core.network.PocketBaseApi
 import com.er.forever.core.network.PocketBaseSseClient
 import com.er.forever.core.network.dto.ActivityItemDto
@@ -96,7 +97,10 @@ class HomeRepository @Inject constructor(
                         inviteCode = couple.inviteCode,
                         inviteExpires = couple.inviteExpires,
                         paired = me.paired,
-                        homeTitle = couple.homeTitle
+                        homeTitle = couple.homeTitle,
+                        customMoodsJson = PersonalizationDefaults.encodeCustomMoods(couple.customMoods),
+                        diaryMoodTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryMoodTags),
+                        diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
                     )
                 )
             }
@@ -231,7 +235,10 @@ class HomeRepository @Inject constructor(
                 inviteCode = couple.inviteCode,
                 inviteExpires = couple.inviteExpires,
                 paired = couple.userA.isNotBlank() && couple.userB.isNotBlank(),
-                homeTitle = couple.homeTitle
+                homeTitle = couple.homeTitle,
+                customMoodsJson = PersonalizationDefaults.encodeCustomMoods(couple.customMoods),
+                diaryMoodTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryMoodTags),
+                diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
             )
         )
         syncWidgetSnapshot()

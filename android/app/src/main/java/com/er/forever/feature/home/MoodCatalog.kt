@@ -18,5 +18,7 @@ object MoodCatalog {
         MoodOption("sad", "🥺", "求抱抱")
     )
 
-    fun find(key: String): MoodOption? = options.firstOrNull { it.key == key }
+    fun find(key: String, customOptions: List<MoodOption> = emptyList()): MoodOption? {
+        return customOptions.firstOrNull { it.key == key } ?: options.firstOrNull { it.key == key }
+    }
 }

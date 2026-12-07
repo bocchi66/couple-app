@@ -88,6 +88,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.er.forever.core.database.entity.CouponEntity
 import com.er.forever.core.database.entity.MoodEntity
+import com.er.forever.core.model.HomeModuleKey
 import com.er.forever.core.network.dto.ActivityItemDto
 import com.er.forever.core.ui.theme.HOME_CARD_GRADIENTS
 import com.er.forever.core.ui.theme.HomeCardBgType
@@ -248,174 +249,188 @@ fun HomeScreen(
                 }
             }
 
-            item {
-                TodayMoodSection(
-                    selfNickname = state.selfNickname,
-                    partnerNickname = state.partnerNickname,
-                    myMood = state.myMood,
-                    partnerMood = state.partnerMood,
-                    onClickMyMood = { showMoodSheet = true }
-                )
-            }
-
-            item {
-                MoodCalendarCard(
-                    yearMonth = state.selectedMoodMonth,
-                    moodsByDate = state.moodsByDate,
-                    selfNickname = state.selfNickname,
-                    partnerNickname = state.partnerNickname,
-                    onPrevMonth = { viewModel.changeMoodMonth(-1) },
-                    onNextMonth = { viewModel.changeMoodMonth(1) },
-                    onClickTodayCheckIn = { showMoodSheet = true }
-                )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "纪念日",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    TextButton(onClick = { showCreateAnniversary = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("添加")
+            state.homeLayout.filter { it.visible }.forEach { module ->
+                when (module.key) {
+                    HomeModuleKey.TODAY_MOOD.key -> {
+                        item(key = "module_today_mood") {
+                            TodayMoodSection(
+                                selfNickname = state.selfNickname,
+                                partnerNickname = state.partnerNickname,
+                                myMood = state.myMood,
+                                partnerMood = state.partnerMood,
+                                moodOptions = state.moodOptions,
+                                onClickMyMood = { showMoodSheet = true }
+                            )
+                        }
                     }
-                }
-            }
 
-            if (localCountdowns.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Text(
-                            text = "还没有纪念日，点击右上角「+ 添加」记录生日或重要日子。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(20.dp)
-                        )
+                    HomeModuleKey.MOOD_CALENDAR.key -> {
+                        item(key = "module_mood_calendar") {
+                            MoodCalendarCard(
+                                yearMonth = state.selectedMoodMonth,
+                                moodsByDate = state.moodsByDate,
+                                moodOptions = state.moodOptions,
+                                selfNickname = state.selfNickname,
+                                partnerNickname = state.partnerNickname,
+                                onPrevMonth = { viewModel.changeMoodMonth(-1) },
+                                onNextMonth = { viewModel.changeMoodMonth(1) },
+                                onClickTodayCheckIn = { showMoodSheet = true }
+                            )
+                        }
                     }
-                }
-            } else {
-                items(localCountdowns, key = { it.id }) { item ->
-                    val isDragging = draggingId == item.id
-                    val dragModifier = if (!item.isMilestone) {
-                        Modifier
-                            .zIndex(if (isDragging) 1f else 0f)
-                            .graphicsLayer {
-                                if (isDragging) {
-                                    translationY = draggingOffsetY
-                                    scaleX = 1.02f
-                                    scaleY = 1.02f
-                                    shadowElevation = 16f
+
+                    HomeModuleKey.ANNIVERSARIES.key -> {
+                        item(key = "module_anniversary_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "纪念日",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                TextButton(onClick = { showCreateAnniversary = true }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("添加")
                                 }
                             }
-                            .pointerInput(item.id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        draggingId = item.id
-                                        draggingOffsetY = 0f
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        draggingOffsetY += dragAmount.y
+                        }
 
-                                        val currentIdx = localCountdowns.indexOfFirst { it.id == item.id }
-                                        if (currentIdx == -1) return@detectDragGesturesAfterLongPress
-
-                                        val visibleItems = listState.layoutInfo.visibleItemsInfo
-                                        val currentInfo = visibleItems.firstOrNull { it.key == item.id }
-                                            ?: return@detectDragGesturesAfterLongPress
-                                        val currentCenter = currentInfo.offset + draggingOffsetY + currentInfo.size / 2f
-
-                                        val nextIdx = currentIdx + 1
-                                        if (nextIdx < localCountdowns.size) {
-                                            val nextItem = localCountdowns[nextIdx]
-                                            if (!nextItem.isMilestone && nextItem.pinned == item.pinned) {
-                                                val nextInfo = visibleItems.firstOrNull { it.key == nextItem.id }
-                                                if (nextInfo != null) {
-                                                    val nextCenter = nextInfo.offset + nextInfo.size / 2f
-                                                    if (currentCenter > nextCenter) {
-                                                        val mutable = localCountdowns.toMutableList()
-                                                        mutable[currentIdx] = nextItem
-                                                        mutable[nextIdx] = item
-                                                        localCountdowns = mutable
-                                                        draggingOffsetY -= (nextInfo.offset - currentInfo.offset)
-                                                        return@detectDragGesturesAfterLongPress
-                                                    }
-                                                }
+                        if (localCountdowns.isEmpty()) {
+                            item(key = "module_anniversary_empty") {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Text(
+                                        text = "还没有纪念日，点击右上角「+ 添加」记录生日或重要日子。",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(20.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            items(localCountdowns, key = { it.id }) { item ->
+                                val isDragging = draggingId == item.id
+                                val dragModifier = if (!item.isMilestone) {
+                                    Modifier
+                                        .zIndex(if (isDragging) 1f else 0f)
+                                        .graphicsLayer {
+                                            if (isDragging) {
+                                                translationY = draggingOffsetY
+                                                scaleX = 1.02f
+                                                scaleY = 1.02f
+                                                shadowElevation = 16f
                                             }
                                         }
+                                        .pointerInput(item.id) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    draggingId = item.id
+                                                    draggingOffsetY = 0f
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    draggingOffsetY += dragAmount.y
 
-                                        val prevIdx = currentIdx - 1
-                                        if (prevIdx >= 0) {
-                                            val prevItem = localCountdowns[prevIdx]
-                                            if (!prevItem.isMilestone && prevItem.pinned == item.pinned) {
-                                                val prevInfo = visibleItems.firstOrNull { it.key == prevItem.id }
-                                                if (prevInfo != null) {
-                                                    val prevCenter = prevInfo.offset + prevInfo.size / 2f
-                                                    if (currentCenter < prevCenter) {
-                                                        val mutable = localCountdowns.toMutableList()
-                                                        mutable[currentIdx] = prevItem
-                                                        mutable[prevIdx] = item
-                                                        localCountdowns = mutable
-                                                        draggingOffsetY += (currentInfo.offset - prevInfo.offset)
+                                                    val currentIdx = localCountdowns.indexOfFirst { it.id == item.id }
+                                                    if (currentIdx == -1) return@detectDragGesturesAfterLongPress
+
+                                                    val visibleItems = listState.layoutInfo.visibleItemsInfo
+                                                    val currentInfo = visibleItems.firstOrNull { it.key == item.id }
+                                                        ?: return@detectDragGesturesAfterLongPress
+                                                    val currentCenter = currentInfo.offset + draggingOffsetY + currentInfo.size / 2f
+
+                                                    val nextIdx = currentIdx + 1
+                                                    if (nextIdx < localCountdowns.size) {
+                                                        val nextItem = localCountdowns[nextIdx]
+                                                        if (!nextItem.isMilestone && nextItem.pinned == item.pinned) {
+                                                            val nextInfo = visibleItems.firstOrNull { it.key == nextItem.id }
+                                                            if (nextInfo != null) {
+                                                                val nextCenter = nextInfo.offset + nextInfo.size / 2f
+                                                                if (currentCenter > nextCenter) {
+                                                                    val mutable = localCountdowns.toMutableList()
+                                                                    mutable[currentIdx] = nextItem
+                                                                    mutable[nextIdx] = item
+                                                                    localCountdowns = mutable
+                                                                    draggingOffsetY -= (nextInfo.offset - currentInfo.offset)
+                                                                    return@detectDragGesturesAfterLongPress
+                                                                }
+                                                            }
+                                                        }
                                                     }
+
+                                                    val prevIdx = currentIdx - 1
+                                                    if (prevIdx >= 0) {
+                                                        val prevItem = localCountdowns[prevIdx]
+                                                        if (!prevItem.isMilestone && prevItem.pinned == item.pinned) {
+                                                            val prevInfo = visibleItems.firstOrNull { it.key == prevItem.id }
+                                                            if (prevInfo != null) {
+                                                                val prevCenter = prevInfo.offset + prevInfo.size / 2f
+                                                                if (currentCenter < prevCenter) {
+                                                                    val mutable = localCountdowns.toMutableList()
+                                                                    mutable[currentIdx] = prevItem
+                                                                    mutable[prevIdx] = item
+                                                                    localCountdowns = mutable
+                                                                    draggingOffsetY += (currentInfo.offset - prevInfo.offset)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    val groupIds = localCountdowns
+                                                        .filter { !it.isMilestone && it.pinned == item.pinned }
+                                                        .map { it.id }
+                                                    draggingId = null
+                                                    draggingOffsetY = 0f
+                                                    viewModel.reorderGroup(groupIds)
+                                                },
+                                                onDragCancel = {
+                                                    draggingId = null
+                                                    draggingOffsetY = 0f
+                                                    localCountdowns = state.countdowns
                                                 }
-                                            }
+                                            )
                                         }
-                                    },
-                                    onDragEnd = {
-                                        val groupIds = localCountdowns
-                                            .filter { !it.isMilestone && it.pinned == item.pinned }
-                                            .map { it.id }
-                                        draggingId = null
-                                        draggingOffsetY = 0f
-                                        viewModel.reorderGroup(groupIds)
-                                    },
-                                    onDragCancel = {
-                                        draggingId = null
-                                        draggingOffsetY = 0f
-                                        localCountdowns = state.countdowns
+                                } else {
+                                    Modifier
+                                }
+
+                                CountdownRowCard(
+                                    item = item,
+                                    isDragging = isDragging,
+                                    modifier = dragModifier,
+                                    onClick = {
+                                        editingAnniversary = item
                                     }
                                 )
                             }
-                    } else {
-                        Modifier
+                        }
                     }
 
-                    CountdownRowCard(
-                        item = item,
-                        isDragging = isDragging,
-                        modifier = dragModifier,
-                        onClick = {
-                            editingAnniversary = item
+                    HomeModuleKey.RECENT_ACTIVITY.key -> {
+                        if (state.recentActivities.isNotEmpty()) {
+                            item(key = "module_recent_activity") {
+                                RecentActivitySection(
+                                    items = state.recentActivities,
+                                    onItemClick = { item ->
+                                        onNavigateTab(item.targetTab)
+                                    }
+                                )
+                            }
                         }
-                    )
-                }
-            }
-
-            if (state.recentActivities.isNotEmpty()) {
-                item {
-                    RecentActivitySection(
-                        items = state.recentActivities,
-                        onItemClick = { item ->
-                            onNavigateTab(item.targetTab)
-                        }
-                    )
+                    }
                 }
             }
 
@@ -458,6 +473,7 @@ fun HomeScreen(
     if (showMoodSheet) {
         MoodCheckInSheet(
             initialMood = state.myMood,
+            moodOptions = state.moodOptions,
             isSaving = state.isSaving,
             onDismiss = { showMoodSheet = false },
             onSave = { moodKey, note ->
@@ -851,6 +867,7 @@ private fun TodayMoodSection(
     partnerNickname: String,
     myMood: MoodEntity?,
     partnerMood: MoodEntity?,
+    moodOptions: List<MoodOption>,
     onClickMyMood: () -> Unit
 ) {
     Row(
@@ -860,6 +877,7 @@ private fun TodayMoodSection(
         MoodTileCard(
             ownerLabel = "${selfNickname.ifBlank { "我" }}的心情",
             mood = myMood,
+            moodOptions = moodOptions,
             emptyHint = "点这里打卡今日心情",
             modifier = Modifier
                 .weight(1f)
@@ -869,6 +887,7 @@ private fun TodayMoodSection(
         MoodTileCard(
             ownerLabel = "${partnerNickname.ifBlank { "TA" }}的心情",
             mood = partnerMood,
+            moodOptions = moodOptions,
             emptyHint = "今天还没有打卡",
             modifier = Modifier.weight(1f)
         )
@@ -879,6 +898,7 @@ private fun TodayMoodSection(
 private fun MoodCalendarCard(
     yearMonth: YearMonth,
     moodsByDate: Map<String, MoodDayRecord>,
+    moodOptions: List<MoodOption>,
     selfNickname: String,
     partnerNickname: String,
     onPrevMonth: () -> Unit,
@@ -1004,8 +1024,8 @@ private fun MoodCalendarCard(
                             } else {
                                 val date = yearMonth.atDay(dayNumber)
                                 val record = moodsByDate[date.toString()]
-                                val myEmoji = record?.myMood?.let { MoodCatalog.find(it.mood)?.emoji ?: "💗" }
-                                val partnerEmoji = record?.partnerMood?.let { MoodCatalog.find(it.mood)?.emoji ?: "💗" }
+                                val myEmoji = record?.myMood?.let { MoodCatalog.find(it.mood, moodOptions)?.emoji ?: "💗" }
+                                val partnerEmoji = record?.partnerMood?.let { MoodCatalog.find(it.mood, moodOptions)?.emoji ?: "💗" }
                                 val isToday = date == today
                                 val isSelected = date == selectedDate
                                 val isFuture = date.isAfter(today)
@@ -1119,11 +1139,13 @@ private fun MoodCalendarCard(
                     } else {
                         MoodCalendarDetailRow(
                             ownerName = selfNickname.ifBlank { "我" },
-                            mood = record.myMood
+                            mood = record.myMood,
+                            moodOptions = moodOptions
                         )
                         MoodCalendarDetailRow(
                             ownerName = partnerNickname.ifBlank { "TA" },
-                            mood = record.partnerMood
+                            mood = record.partnerMood,
+                            moodOptions = moodOptions
                         )
                     }
                 }
@@ -1135,9 +1157,10 @@ private fun MoodCalendarCard(
 @Composable
 private fun MoodCalendarDetailRow(
     ownerName: String,
-    mood: MoodEntity?
+    mood: MoodEntity?,
+    moodOptions: List<MoodOption>
 ) {
-    val option = mood?.let { MoodCatalog.find(it.mood) }
+    val option = mood?.let { MoodCatalog.find(it.mood, moodOptions) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1258,10 +1281,11 @@ private fun RecentActivitySection(
 private fun MoodTileCard(
     ownerLabel: String,
     mood: MoodEntity?,
+    moodOptions: List<MoodOption>,
     emptyHint: String,
     modifier: Modifier = Modifier
 ) {
-    val option = mood?.let { MoodCatalog.find(it.mood) }
+    val option = mood?.let { MoodCatalog.find(it.mood, moodOptions) }
 
     Card(
         modifier = modifier,
@@ -1444,11 +1468,13 @@ private fun TagPill(text: String) {
 @Composable
 private fun MoodCheckInSheet(
     initialMood: MoodEntity?,
+    moodOptions: List<MoodOption>,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSave: (moodKey: String, note: String) -> Unit
 ) {
-    var selectedKey by remember { mutableStateOf(initialMood?.mood ?: MoodCatalog.options.first().key) }
+    val options = moodOptions.ifEmpty { MoodCatalog.options }
+    var selectedKey by remember { mutableStateOf(initialMood?.mood ?: options.first().key) }
     var note by remember { mutableStateOf(initialMood?.note.orEmpty()) }
 
     ModalBottomSheet(
@@ -1468,7 +1494,7 @@ private fun MoodCheckInSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            val rows = MoodCatalog.options.chunked(4)
+            val rows = options.chunked(4)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { rowItems ->
                     Row(

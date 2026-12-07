@@ -12,5 +12,8 @@ data class CoupleEntity(
     val inviteCode: String,
     val inviteExpires: String,
     val paired: Boolean,
-    val homeTitle: String = ""
+    val homeTitle: String = "",
+    val customMoodsJson: String = "",
+    val diaryMoodTagsJson: String = "",
+    val diaryWeatherTagsJson: String = ""
 )

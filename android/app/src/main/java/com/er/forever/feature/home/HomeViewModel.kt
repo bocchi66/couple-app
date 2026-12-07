@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.er.forever.core.database.entity.CouponEntity
 import com.er.forever.core.database.entity.MoodEntity
+import com.er.forever.core.model.HomeModuleConfig
+import com.er.forever.core.model.PersonalizationDefaults
 import com.er.forever.core.network.NetworkErrorMapper
 import com.er.forever.core.network.dto.ActivityItemDto
 import com.er.forever.core.ui.theme.HomeCardStyle
@@ -47,6 +49,8 @@ data class HomeUiState(
     val startDate: String = "",
     val counterMode: CounterDisplayMode = CounterDisplayMode.DAYS,
     val homeCardStyle: HomeCardStyle = HomeCardStyle(),
+    val homeLayout: List<HomeModuleConfig> = PersonalizationDefaults.DEFAULT_HOME_LAYOUT,
+    val moodOptions: List<MoodOption> = MoodCatalog.options,
     val myMood: MoodEntity? = null,
     val partnerMood: MoodEntity? = null,
     val selectedMoodMonth: YearMonth = YearMonth.now(),
@@ -84,7 +88,8 @@ class HomeViewModel @Inject constructor(
         val partnerName: String,
         val selfAvatarUrl: String?,
         val partnerAvatarUrl: String?,
-        val homeCardStyle: HomeCardStyle
+        val homeCardStyle: HomeCardStyle,
+        val homeLayout: List<HomeModuleConfig>
     )
 
     private val userSummaryFlow = combine(
@@ -108,7 +113,8 @@ class HomeViewModel @Inject constructor(
                 avatar = partnerUser?.avatar.orEmpty(),
                 avatarKey = partnerUser?.avatarKey.orEmpty()
             ),
-            homeCardStyle = session.homeCardStyle
+            homeCardStyle = session.homeCardStyle,
+            homeLayout = PersonalizationDefaults.decodeHomeLayout(session.homeLayoutJson)
         )
     }
 
@@ -165,6 +171,8 @@ class HomeViewModel @Inject constructor(
         val myMood = moodsByDate[todayStr]?.myMood
         val partnerMood = moodsByDate[todayStr]?.partnerMood
         val pendingCoupons = coupons.filter { it.status == "requested" && it.owner != selfId }
+        val customMoods = PersonalizationDefaults.decodeCustomMoods(couple?.customMoodsJson.orEmpty())
+        val moodOptions = PersonalizationDefaults.toMoodOptions(customMoods)
 
         HomeUiState(
             homeTitle = couple?.homeTitle?.ifBlank { "贰" } ?: "贰",
@@ -174,6 +182,8 @@ class HomeViewModel @Inject constructor(
             partnerAvatarUrl = users.partnerAvatarUrl,
             startDate = startDateStr,
             homeCardStyle = users.homeCardStyle,
+            homeLayout = users.homeLayout,
+            moodOptions = moodOptions,
             myMood = myMood,
             partnerMood = partnerMood,
             moodsByDate = moodsByDate,

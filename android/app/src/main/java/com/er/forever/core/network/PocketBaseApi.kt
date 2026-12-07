@@ -48,6 +48,8 @@ import com.er.forever.core.network.dto.TestPushResponse
 import com.er.forever.core.network.dto.SavePinRequest
 import com.er.forever.core.network.dto.TodoDto
 import com.er.forever.core.network.dto.UpdateAnniversaryOrderRequest
+import com.er.forever.core.network.dto.UpdateCustomTagsRequest
+import com.er.forever.core.network.dto.UpdateCustomTagsResponse
 import com.er.forever.core.network.dto.UpdateHomeTitleRequest
 import com.er.forever.core.network.dto.UpdateHomeTitleResponse
 import com.er.forever.core.network.dto.UpdateProfileRequest
@@ -120,6 +122,9 @@ interface PocketBaseApi {
 
     @POST("api/couple/home-title")
     suspend fun updateHomeTitle(@Body body: UpdateHomeTitleRequest): UpdateHomeTitleResponse
+
+    @POST("api/couple/custom-tags")
+    suspend fun updateCustomTags(@Body body: UpdateCustomTagsRequest): UpdateCustomTagsResponse
 
     @GET("api/collections/anniversaries/records")
     suspend fun listAnniversaries(

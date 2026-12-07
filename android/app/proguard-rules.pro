@@ -9,6 +9,8 @@
 -keepclasseswithmembers class com.er.forever.core.network.dto.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep,includedescriptorclasses class com.er.forever.core.model.** { *; }
+-keep,includedescriptorclasses class com.er.forever.core.ui.theme.HomeCardStyle* { *; }
 -keep,includedescriptorclasses class com.er.forever.core.ui.theme.**$$serializer { *; }
 -keepclassmembers class com.er.forever.core.ui.theme.** {
     *** Companion;

@@ -36,7 +36,8 @@ data class SessionState(
     val themeMode: String = ErThemeMode.SYSTEM.name,
     val amapPrivacyAgreed: Boolean = false,
     val pushEnabled: Boolean = true,
-    val homeCardStyle: HomeCardStyle = HomeCardStyle()
+    val homeCardStyle: HomeCardStyle = HomeCardStyle(),
+    val homeLayoutJson: String = ""
 ) {
     val isLoggedIn: Boolean get() = token.isNotBlank() && userId.isNotBlank()
 }
@@ -67,7 +68,8 @@ class SessionManager @Inject constructor(
             themeMode = prefs[KEY_THEME_MODE] ?: ErThemeMode.SYSTEM.name,
             amapPrivacyAgreed = prefs[KEY_AMAP_PRIVACY_AGREED] ?: false,
             pushEnabled = prefs[KEY_PUSH_ENABLED] ?: true,
-            homeCardStyle = decodeHomeCardStyle(prefs[KEY_HOME_CARD_STYLE])
+            homeCardStyle = decodeHomeCardStyle(prefs[KEY_HOME_CARD_STYLE]),
+            homeLayoutJson = prefs[KEY_HOME_LAYOUT].orEmpty()
         )
         currentToken = state.token
         currentBaseUrl = state.baseUrl
@@ -141,6 +143,12 @@ class SessionManager @Inject constructor(
         }
     }
 
+    suspend fun updateHomeLayout(json: String) {
+        context.sessionDataStore.edit { prefs ->
+            prefs[KEY_HOME_LAYOUT] = json
+        }
+    }
+
     suspend fun clearSession() {
         currentToken = ""
         context.sessionDataStore.edit { prefs ->
@@ -164,6 +172,7 @@ class SessionManager @Inject constructor(
         private val KEY_AMAP_PRIVACY_AGREED = booleanPreferencesKey("amap_privacy_agreed")
         private val KEY_PUSH_ENABLED = booleanPreferencesKey("push_enabled")
         private val KEY_HOME_CARD_STYLE = stringPreferencesKey("home_card_style")
+        private val KEY_HOME_LAYOUT = stringPreferencesKey("home_layout")
         private val styleJson = Json { ignoreUnknownKeys = true }
 
         private fun decodeHomeCardStyle(raw: String?): HomeCardStyle {

@@ -3,6 +3,7 @@ package com.er.forever.feature.diary
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.er.forever.core.model.PersonalizationDefaults
 import com.er.forever.core.network.NetworkErrorMapper
 import com.er.forever.core.util.AvatarUtils
 import com.er.forever.data.repository.AuthRepository
@@ -79,6 +80,8 @@ data class DiaryUiState(
     val items: List<DiaryFeedItem> = emptyList(),
     val albumGroups: List<AlbumMonthGroup> = emptyList(),
     val availablePins: List<PinSummary> = emptyList(),
+    val diaryMoodTags: List<String> = PersonalizationDefaults.DEFAULT_DIARY_MOOD_TAGS,
+    val diaryWeatherTags: List<String> = PersonalizationDefaults.DEFAULT_DIARY_WEATHER_TAGS,
     val isRefreshing: Boolean = false,
     val isPublishing: Boolean = false,
     val uploadProgressText: String? = null,
@@ -108,7 +111,7 @@ private data class DiaryUserLookup(
 class DiaryViewModel @Inject constructor(
     private val diaryRepository: DiaryRepository,
     private val pinRepository: PinRepository,
-    authRepository: AuthRepository
+    private val authRepository: AuthRepository
 ) : ViewModel() {
 
     private val controlState = MutableStateFlow(DiaryControlState())
@@ -222,8 +225,17 @@ class DiaryViewModel @Inject constructor(
 
     val uiState: StateFlow<DiaryUiState> = combine(
         rawDataFlow,
+        authRepository.coupleFlow,
         controlState
-    ) { (allItems, albumGroups, availablePins), ctrl ->
+    ) { (allItems, albumGroups, availablePins), couple, ctrl ->
+        val diaryMoodTags = PersonalizationDefaults.decodeStringTags(
+            couple?.diaryMoodTagsJson.orEmpty(),
+            PersonalizationDefaults.DEFAULT_DIARY_MOOD_TAGS
+        )
+        val diaryWeatherTags = PersonalizationDefaults.decodeStringTags(
+            couple?.diaryWeatherTagsJson.orEmpty(),
+            PersonalizationDefaults.DEFAULT_DIARY_WEATHER_TAGS
+        )
         val byVisibility = when (ctrl.filter) {
             DiaryFilter.ALL -> allItems
             DiaryFilter.COUPLE -> allItems.filter { !it.isPrivate }
@@ -250,6 +262,8 @@ class DiaryViewModel @Inject constructor(
             items = filtered,
             albumGroups = albumGroups,
             availablePins = availablePins,
+            diaryMoodTags = diaryMoodTags,
+            diaryWeatherTags = diaryWeatherTags,
             isRefreshing = ctrl.isRefreshing,
             isPublishing = ctrl.isPublishing,
             uploadProgressText = ctrl.uploadProgressText,
