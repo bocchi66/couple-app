@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#FFF8F6" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#2A1A1D" media="(prefers-color-scheme: dark)">
-    <title>贰 · 客户端下载</title>
+    <title>我们俩 · 客户端下载</title>
     <style>
         :root {
             --bg: #FFF8F6;
@@ -474,8 +474,13 @@
 <body>
     <main class="page">
         <section class="hero">
-            <div class="emblem">贰</div>
-            <h1 class="app-name">贰</h1>
+            <div class="emblem" aria-hidden="true">
+                <svg width="42" height="42" viewBox="0 0 48 48" fill="none">
+                    <circle cx="19" cy="24" r="11" stroke="#E8A0A8" stroke-width="3.2"/>
+                    <circle cx="29" cy="24" r="11" stroke="#B5666E" stroke-width="3.2"/>
+                </svg>
+            </div>
+            <h1 class="app-name">我们俩</h1>
             <p class="app-sub">只属于两个人的小世界</p>
             <div class="meta-pills" id="metaPills">
                 <span class="pill" id="versionPill">正在获取最新版本...</span>
@@ -525,7 +530,8 @@
         </section>
 
         <p class="footer-tip">
-            仅限 Android 客户端 · 安装时若系统提示「未知来源应用」，允许安装即可直接覆盖升级。
+            仅限 Android 客户端 · 安装时若系统提示「未知来源应用」，允许安装即可直接覆盖升级。<br />
+            <a href="https://github.com/bocchi66/couple-app" target="_blank" rel="noopener" style="color: var(--accent); text-decoration: none;">GitHub 开源项目 · bocchi66/couple-app</a>
         </p>
     </main>
 
@@ -540,7 +546,7 @@
             <h3 id="wxGuideTitle">请在浏览器中打开下载</h3>
             <p>1. 点击页面右上角 <strong>「···」</strong> 菜单按钮</p>
             <p>2. 选择 <strong>「在浏览器打开」</strong>（如系统浏览器、Chrome 等）</p>
-            <p>3. 在浏览器中点击下载即可安装「贰」Android 版</p>
+            <p>3. 在浏览器中点击下载即可安装「我们俩」Android 版</p>
             <div class="wx-guide-actions">
                 <button class="wx-btn wx-btn-copy" id="wxCopyPageBtn" type="button">复制本页链接</button>
                 <button class="wx-btn wx-btn-close" id="wxCloseBtn" type="button">我知道了</button>
@@ -554,7 +560,7 @@
         (function () {
             const params = new URLSearchParams(window.location.search);
             const rawApi = (params.get("api") || "").trim().replace(/\/+$/, "");
-            const apiUrl = `${rawApi}/api/collections/app_versions/records?sort=-version_code&perPage=5`;
+            const apiUrl = `${rawApi}/api/collections/app_versions/records?sort=-version_code&perPage=10`;
             const isWeChat = /MicroMessenger/i.test(navigator.userAgent || "") || params.get("wx") === "1";
 
             const metaPills = document.getElementById("metaPills");
