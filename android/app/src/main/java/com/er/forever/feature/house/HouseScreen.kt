@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,9 +31,13 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stars
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,6 +61,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
@@ -84,8 +92,10 @@ import com.er.forever.core.database.entity.ChoreTemplateEntity
 import com.er.forever.core.database.entity.CouponEntity
 import com.er.forever.core.database.entity.RewardEntity
 import com.er.forever.core.database.entity.TodoEntity
+import com.er.forever.core.ui.component.EmojiPickerField
 import com.er.forever.core.util.DateCalculator
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 private val houseSubTabs = listOf("待办", "家务", "商店", "券包")
@@ -101,9 +111,13 @@ fun HouseScreen(
 
     var showLedgerSheet by remember { mutableStateOf(false) }
     var showAddTodo by remember { mutableStateOf(false) }
+    var editingTodo by remember { mutableStateOf<TodoEntity?>(null) }
+    var deletingTodo by remember { mutableStateOf<TodoEntity?>(null) }
+    var showClearCompletedConfirm by remember { mutableStateOf(false) }
     var showAddChoreTemplate by remember { mutableStateOf(false) }
     var checkingInTemplate by remember { mutableStateOf<ChoreTemplateEntity?>(null) }
     var confirmingLog by remember { mutableStateOf<ChoreLogEntity?>(null) }
+    var withdrawingLog by remember { mutableStateOf<ChoreLogEntity?>(null) }
     var showAddReward by remember { mutableStateOf(false) }
     var usingCoupon by remember { mutableStateOf<CouponEntity?>(null) }
     var fulfillingCoupon by remember { mutableStateOf<CouponEntity?>(null) }
@@ -223,14 +237,17 @@ fun HouseScreen(
                 0 -> TodosTab(
                     state = state,
                     onToggle = viewModel::toggleTodo,
-                    onDelete = viewModel::deleteTodo
+                    onEdit = { editingTodo = it },
+                    onRequestDelete = { deletingTodo = it },
+                    onRequestClearCompleted = { showClearCompletedConfirm = true }
                 )
                 1 -> ChoresTab(
                     state = state,
                     onSeedDefaults = viewModel::seedDefaultChores,
                     onClickTemplate = { checkingInTemplate = it },
                     onDeleteTemplate = viewModel::deleteChoreTemplate,
-                    onClickConfirmLog = { confirmingLog = it }
+                    onClickConfirmLog = { confirmingLog = it },
+                    onRequestWithdrawLog = { withdrawingLog = it }
                 )
                 2 -> StoreTab(
                     state = state,
@@ -255,14 +272,94 @@ fun HouseScreen(
         )
     }
 
-    if (showAddTodo) {
-        AddTodoDialog(
+    if (showAddTodo || editingTodo != null) {
+        val targetEdit = editingTodo
+        TodoEditorDialog(
+            initialTodo = targetEdit,
             state = state,
             isBusy = state.isBusy,
-            onDismiss = { showAddTodo = false },
+            onDismiss = {
+                showAddTodo = false
+                editingTodo = null
+            },
             onSave = { title, assignee, due, templateId ->
-                viewModel.createTodo(title, assignee, due, templateId) {
-                    showAddTodo = false
+                if (targetEdit != null) {
+                    viewModel.updateTodo(targetEdit.id, title, assignee, due, templateId) {
+                        editingTodo = null
+                    }
+                } else {
+                    viewModel.createTodo(title, assignee, due, templateId) {
+                        showAddTodo = false
+                    }
+                }
+            }
+        )
+    }
+
+    deletingTodo?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingTodo = null },
+            title = { Text("删除待办？") },
+            text = { Text("确认删除「${target.title}」吗？删除后无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deletingTodo = null
+                        viewModel.deleteTodo(target.id)
+                    }
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingTodo = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showClearCompletedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearCompletedConfirm = false },
+            title = { Text("清空已完成待办？") },
+            text = { Text("将删除全部 ${state.completedTodos.size} 条已完成待办，删除后无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearCompletedConfirm = false
+                        viewModel.deleteCompletedTodos()
+                    }
+                ) {
+                    Text("全部删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearCompletedConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    withdrawingLog?.let { targetLog ->
+        AlertDialog(
+            onDismissRequest = { withdrawingLog = null },
+            title = { Text("撤回打卡记录？") },
+            text = { Text("确认撤回「${targetLog.templateName}」这条待确认的打卡吗？撤回后对方将不再看到确认提醒。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        withdrawingLog = null
+                        viewModel.withdrawChoreLog(targetLog.id)
+                    }
+                ) {
+                    Text("撤回", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { withdrawingLog = null }) {
+                    Text("取消")
                 }
             }
         )
@@ -357,14 +454,82 @@ fun HouseScreen(
 }
 
 @Composable
+private fun HouseSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyMedium) },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = "搜索",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "清空",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent
+        ),
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+@Composable
 private fun TodosTab(
     state: HouseUiState,
     onToggle: (TodoEntity) -> Unit,
-    onDelete: (String) -> Unit
+    onEdit: (TodoEntity) -> Unit,
+    onRequestDelete: (TodoEntity) -> Unit,
+    onRequestClearCompleted: () -> Unit
 ) {
     if (state.pendingTodos.isEmpty() && state.completedTodos.isEmpty()) {
         EmptyHintCard("还没有待办事项，点右下角「+」添加购物清单、约会计划或家务待办。")
         return
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var completedCollapsed by remember { mutableStateOf(false) }
+
+    val templateNames = remember(state.choreTemplates) {
+        state.choreTemplates.associate { it.id to it.name }
+    }
+    val q = searchQuery.trim()
+    val filteredPending = remember(state.pendingTodos, q, templateNames) {
+        if (q.isBlank()) state.pendingTodos
+        else state.pendingTodos.filter { todo ->
+            todo.title.contains(q, ignoreCase = true) ||
+                todo.due.contains(q, ignoreCase = true) ||
+                templateNames[todo.choreTemplate]?.contains(q, ignoreCase = true) == true
+        }
+    }
+    val filteredCompleted = remember(state.completedTodos, q, templateNames) {
+        if (q.isBlank()) state.completedTodos
+        else state.completedTodos.filter { todo ->
+            todo.title.contains(q, ignoreCase = true) ||
+                todo.due.contains(q, ignoreCase = true) ||
+                templateNames[todo.choreTemplate]?.contains(q, ignoreCase = true) == true
+        }
     }
 
     LazyColumn(
@@ -372,40 +537,86 @@ private fun TodosTab(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (state.pendingTodos.isNotEmpty()) {
+        item {
+            HouseSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "搜索待办标题、截止日期、关联家务..."
+            )
+        }
+
+        if (filteredPending.isEmpty() && filteredCompleted.isEmpty()) {
+            item {
+                EmptyHintCard("没有找到匹配的待办事项。")
+            }
+        }
+
+        if (filteredPending.isNotEmpty()) {
             item {
                 Text(
-                    text = "待完成（${state.pendingTodos.size}）",
+                    text = "待完成（${filteredPending.size}）",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
             }
-            items(state.pendingTodos, key = { it.id }) { todo ->
+            items(filteredPending, key = { it.id }) { todo ->
                 TodoRowCard(
                     todo = todo,
                     state = state,
                     onToggle = { onToggle(todo) },
-                    onDelete = { onDelete(todo.id) }
+                    onEdit = { onEdit(todo) },
+                    onDelete = { onRequestDelete(todo) }
                 )
             }
         }
 
-        if (state.completedTodos.isNotEmpty()) {
+        if (filteredCompleted.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "已完成（${state.completedTodos.size}）",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { completedCollapsed = !completedCollapsed }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "已完成（${filteredCompleted.size}）",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = if (completedCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                            contentDescription = if (completedCollapsed) "展开" else "折叠",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    TextButton(
+                        onClick = onRequestClearCompleted,
+                        enabled = !state.isBusy
+                    ) {
+                        Text("清空已完成", color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
-            items(state.completedTodos, key = { it.id }) { todo ->
-                TodoRowCard(
-                    todo = todo,
-                    state = state,
-                    onToggle = { onToggle(todo) },
-                    onDelete = { onDelete(todo.id) }
-                )
+            if (!completedCollapsed) {
+                items(filteredCompleted, key = { it.id }) { todo ->
+                    TodoRowCard(
+                        todo = todo,
+                        state = state,
+                        onToggle = { onToggle(todo) },
+                        onEdit = { onEdit(todo) },
+                        onDelete = { onRequestDelete(todo) }
+                    )
+                }
             }
         }
         item { Spacer(modifier = Modifier.height(72.dp)) }
@@ -417,6 +628,7 @@ private fun TodoRowCard(
     todo: TodoEntity,
     state: HouseUiState,
     onToggle: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val assigneeName = when (todo.assignee) {
@@ -427,7 +639,10 @@ private fun TodoRowCard(
     val linkedTemplate = state.choreTemplates.firstOrNull { it.id == todo.choreTemplate }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onEdit),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -485,13 +700,35 @@ private fun ChoresTab(
     onSeedDefaults: () -> Unit,
     onClickTemplate: (ChoreTemplateEntity) -> Unit,
     onDeleteTemplate: (String) -> Unit,
-    onClickConfirmLog: (ChoreLogEntity) -> Unit
+    onClickConfirmLog: (ChoreLogEntity) -> Unit,
+    onRequestWithdrawLog: (ChoreLogEntity) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    val q = searchQuery.trim()
+    val filteredTemplates = remember(state.choreTemplates, q) {
+        if (q.isBlank()) state.choreTemplates
+        else state.choreTemplates.filter { it.name.contains(q, ignoreCase = true) }
+    }
+    val filteredLogs = remember(state.recentChoreLogs, q) {
+        if (q.isBlank()) state.recentChoreLogs
+        else state.recentChoreLogs.filter {
+            it.templateName.contains(q, ignoreCase = true) ||
+                it.note.contains(q, ignoreCase = true)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            HouseSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "搜索家务项目或打卡记录..."
+            )
+        }
         if (state.pendingConfirmLogs.isNotEmpty()) {
             item {
                 Text(
@@ -580,8 +817,12 @@ private fun ChoresTab(
                     }
                 }
             }
+        } else if (filteredTemplates.isEmpty()) {
+            item {
+                EmptyHintCard("没有找到匹配的家务项目。")
+            }
         } else {
-            val rows = state.choreTemplates.chunked(2)
+            val rows = filteredTemplates.chunked(2)
             items(rows) { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -632,7 +873,7 @@ private fun ChoresTab(
             }
         }
 
-        if (state.recentChoreLogs.isNotEmpty()) {
+        if (filteredLogs.isNotEmpty()) {
             item {
                 Text(
                     text = "最近打卡记录",
@@ -640,7 +881,7 @@ private fun ChoresTab(
                     color = MaterialTheme.colorScheme.onBackground
                 )
             }
-            items(state.recentChoreLogs, key = { it.id }) { log ->
+            items(filteredLogs, key = { it.id }) { log ->
                 val who = if (log.user == state.selfId) state.selfNickname else state.partnerNickname
                 val statusLabel = when (log.status) {
                     "pending" -> "待确认"
@@ -680,11 +921,25 @@ private fun ChoresTab(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (log.status == "rejected") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (log.status == "rejected") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            )
+                            if (log.status == "pending" && log.user == state.selfId) {
+                                TextButton(
+                                    onClick = { onRequestWithdrawLog(log) },
+                                    enabled = !state.isBusy,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("撤回", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -731,12 +986,31 @@ private fun StoreTab(
         return
     }
 
+    var searchQuery by remember { mutableStateOf("") }
+    val q = searchQuery.trim()
+    val filteredRewards = remember(state.rewards, q) {
+        if (q.isBlank()) state.rewards
+        else state.rewards.filter { reward ->
+            reward.name.contains(q, ignoreCase = true)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(state.rewards, key = { it.id }) { reward ->
+        item {
+            HouseSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "搜索奖励名称..."
+            )
+        }
+        if (filteredRewards.isEmpty()) {
+            item { EmptyHintCard("没有找到匹配的奖励。") }
+        }
+        items(filteredRewards, key = { it.id }) { reward ->
             val performerName = when (reward.performer) {
                 state.selfId -> state.selfNickname
                 state.partnerId -> state.partnerNickname
@@ -803,20 +1077,49 @@ private fun CouponsTab(
         return
     }
 
+    var searchQuery by remember { mutableStateOf("") }
+    val q = searchQuery.trim()
+    val filteredPendingFulfill = remember(state.pendingFulfillCoupons, q) {
+        if (q.isBlank()) state.pendingFulfillCoupons
+        else state.pendingFulfillCoupons.filter {
+            it.rewardName.contains(q, ignoreCase = true) ||
+                it.useNote.contains(q, ignoreCase = true)
+        }
+    }
+    val filteredMyCoupons = remember(state.myCoupons, q) {
+        if (q.isBlank()) state.myCoupons
+        else state.myCoupons.filter {
+            it.rewardName.contains(q, ignoreCase = true) ||
+                it.useNote.contains(q, ignoreCase = true)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (state.pendingFulfillCoupons.isNotEmpty()) {
+        item {
+            HouseSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "搜索券名或使用备注..."
+            )
+        }
+
+        if (filteredPendingFulfill.isEmpty() && filteredMyCoupons.isEmpty()) {
+            item { EmptyHintCard("没有找到匹配的奖励券。") }
+        }
+
+        if (filteredPendingFulfill.isNotEmpty()) {
             item {
                 Text(
-                    text = "待我兑现（${state.pendingFulfillCoupons.size}）",
+                    text = "待我兑现（${filteredPendingFulfill.size}）",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            items(state.pendingFulfillCoupons, key = { "fulfill_${it.id}" }) { coupon ->
+            items(filteredPendingFulfill, key = { "fulfill_${it.id}" }) { coupon ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -856,15 +1159,17 @@ private fun CouponsTab(
             }
         }
 
-        item {
-            Text(
-                text = "我的券包（${state.myCoupons.size}）",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+        if (filteredMyCoupons.isNotEmpty()) {
+            item {
+                Text(
+                    text = "我的券包（${filteredMyCoupons.size}）",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
         }
 
-        items(state.myCoupons, key = { it.id }) { coupon ->
+        items(filteredMyCoupons, key = { it.id }) { coupon ->
             val statusText = when (coupon.status) {
                 "unused" -> "可使用"
                 "requested" -> "已递出，等待对方确认"
@@ -1148,23 +1453,24 @@ private fun PointsLedgerSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun AddTodoDialog(
+private fun TodoEditorDialog(
+    initialTodo: TodoEntity? = null,
     state: HouseUiState,
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onSave: (title: String, assignee: String, due: String, templateId: String) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var assignee by remember { mutableStateOf("") }
-    var due by remember { mutableStateOf("") }
-    var selectedTemplateId by remember { mutableStateOf("") }
+    var title by remember(initialTodo?.id) { mutableStateOf(initialTodo?.title.orEmpty()) }
+    var assignee by remember(initialTodo?.id) { mutableStateOf(initialTodo?.assignee.orEmpty()) }
+    var due by remember(initialTodo?.id) { mutableStateOf(initialTodo?.due.orEmpty()) }
+    var selectedTemplateId by remember(initialTodo?.id) { mutableStateOf(initialTodo?.choreTemplate.orEmpty()) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新建待办") },
+        title = { Text(if (initialTodo == null) "新建待办" else "修改待办") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1186,6 +1492,33 @@ private fun AddTodoDialog(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val todayStr = LocalDate.now().toString()
+                    val tomorrowStr = LocalDate.now().plusDays(1).toString()
+                    listOf("今天" to todayStr, "明天" to tomorrowStr).forEach { (label, dateVal) ->
+                        val selected = due == dateVal
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { due = dateVal }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (due.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { due = "" }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text("清除", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 Text("负责人", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("" to "都可以", state.selfId to state.selfNickname, state.partnerId to state.partnerNickname)
@@ -1205,11 +1538,12 @@ private fun AddTodoDialog(
                 }
                 if (state.choreTemplates.isNotEmpty()) {
                     Text("关联家务（完成时自动打卡）", style = MaterialTheme.typography.bodySmall)
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        state.choreTemplates.take(3).forEach { tpl ->
+                        state.choreTemplates.forEach { tpl ->
                             val selected = selectedTemplateId == tpl.id
                             Box(
                                 modifier = Modifier
@@ -1220,7 +1554,7 @@ private fun AddTodoDialog(
                                     }
                                     .padding(horizontal = 8.dp, vertical = 5.dp)
                             ) {
-                                Text("${tpl.name}+${tpl.points}", style = MaterialTheme.typography.bodySmall)
+                                Text("${tpl.icon} ${tpl.name}+${tpl.points}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -1238,16 +1572,15 @@ private fun AddTodoDialog(
     )
 
     if (showDatePicker) {
-        val initialMillis = DateCalculator.parseLocalDateOrNull(due)
-            ?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+        val initialMillis = (DateCalculator.parseLocalDateOrNull(due) ?: LocalDate.now())
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let {
-                        due = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                    }
+                    val chosenMillis = pickerState.selectedDateMillis ?: initialMillis
+                    due = Instant.ofEpochMilli(chosenMillis).atZone(ZoneOffset.UTC).toLocalDate().toString()
                     showDatePicker = false
                 }) { Text("确定") }
             },
@@ -1278,12 +1611,11 @@ private fun AddChoreTemplateDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = icon,
-                    onValueChange = { icon = it.take(4) },
-                    label = { Text("图标 Emoji") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                EmojiPickerField(
+                    label = "图标 Emoji",
+                    selectedEmoji = icon,
+                    onEmojiSelected = { icon = it },
+                    defaultCategoryIndex = 0
                 )
                 OutlinedTextField(
                     value = pointsStr,
@@ -1455,23 +1787,20 @@ private fun AddRewardDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = icon,
-                        onValueChange = { icon = it.take(4) },
-                        label = { Text("Emoji") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = costStr,
-                        onValueChange = { costStr = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("所需积分") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                EmojiPickerField(
+                    label = "奖励图标 Emoji",
+                    selectedEmoji = icon,
+                    onEmojiSelected = { icon = it },
+                    defaultCategoryIndex = 1
+                )
+                OutlinedTextField(
+                    value = costStr,
+                    onValueChange = { costStr = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("所需积分") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = validDaysStr,
                     onValueChange = { validDaysStr = it.filter { ch -> ch.isDigit() } },

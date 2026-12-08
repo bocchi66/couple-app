@@ -23,8 +23,10 @@ import com.er.forever.core.network.dto.CreateTodoRequest
 import com.er.forever.core.network.dto.FulfillCouponRequest
 import com.er.forever.core.network.dto.RedeemRewardRequest
 import com.er.forever.core.network.dto.UpdateTodoDoneRequest
+import com.er.forever.core.network.dto.UpdateTodoRequest
 import com.er.forever.core.network.dto.UploadSignRequest
 import com.er.forever.core.network.dto.UseCouponRequest
+import com.er.forever.core.network.dto.WithdrawChoreRequest
 import com.er.forever.core.util.ImageUploadUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -234,10 +236,51 @@ class HouseRepository @Inject constructor(
         }
     }
 
+    suspend fun updateTodo(
+        id: String,
+        title: String,
+        assignee: String,
+        due: String,
+        choreTemplateId: String
+    ): Result<Unit> = runCatching {
+        val updated = api.updateTodo(
+            id = id,
+            body = UpdateTodoRequest(
+                title = title.trim(),
+                assignee = assignee,
+                due = due.trim(),
+                choreTemplate = choreTemplateId
+            )
+        )
+        houseDao.insertTodos(
+            listOf(
+                TodoEntity(
+                    id = updated.id,
+                    couple = updated.couple,
+                    title = updated.title,
+                    assignee = updated.assignee,
+                    due = updated.due,
+                    done = updated.done,
+                    doneBy = updated.doneBy,
+                    choreTemplate = updated.choreTemplate,
+                    created = updated.created
+                )
+            )
+        )
+    }
+
     suspend fun deleteTodo(id: String): Result<Unit> = runCatching {
         val res = api.deleteTodo(id)
         if (!res.isSuccessful) throw IllegalStateException("删除待办失败（${res.code()}）")
         houseDao.deleteTodoById(id)
+    }
+
+    suspend fun deleteTodos(ids: List<String>): Result<Unit> = runCatching {
+        for (id in ids) {
+            val res = api.deleteTodo(id)
+            if (!res.isSuccessful) throw IllegalStateException("删除待办失败（${res.code()}）")
+            houseDao.deleteTodoById(id)
+        }
     }
 
     suspend fun createChoreTemplate(name: String, icon: String, points: Int): Result<Unit> = runCatching {
@@ -350,6 +393,12 @@ class HouseRepository @Inject constructor(
         )
         refreshAll().getOrThrow()
         res.pointsAwarded
+    }
+
+    suspend fun withdrawChoreLog(logId: String): Result<Unit> = runCatching {
+        api.withdrawChoreLog(WithdrawChoreRequest(logId = logId))
+        houseDao.deleteChoreLogById(logId)
+        refreshAll().getOrThrow()
     }
 
     suspend fun createReward(

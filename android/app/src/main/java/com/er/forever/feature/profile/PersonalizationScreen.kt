@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.er.forever.core.model.CustomMoodItem
 import com.er.forever.core.model.HomeModuleKey
 import com.er.forever.core.model.PersonalizationDefaults
+import com.er.forever.core.ui.component.EmojiPickerField
 import com.er.forever.core.ui.theme.ErThemeMode
 import com.er.forever.core.ui.theme.ErThemePalette
 
@@ -572,23 +573,19 @@ private fun CustomMoodsEditorDialog(
 
                 if (editingIndex >= 0) {
                     HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = editEmoji,
-                            onValueChange = { editEmoji = it.take(4) },
-                            label = { Text("Emoji") },
-                            singleLine = true,
-                            modifier = Modifier.width(84.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EmojiPickerField(
+                            label = "心情 Emoji",
+                            selectedEmoji = editEmoji,
+                            onEmojiSelected = { editEmoji = it },
+                            defaultCategoryIndex = 2
                         )
                         OutlinedTextField(
                             value = editLabel,
                             onValueChange = { editLabel = it.take(8) },
                             label = { Text("名称") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                     Row(

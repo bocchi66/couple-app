@@ -55,6 +55,9 @@ interface HouseDao {
     @Query("DELETE FROM todos WHERE id = :id")
     suspend fun deleteTodoById(id: String)
 
+    @Query("DELETE FROM chore_logs WHERE id = :id")
+    suspend fun deleteChoreLogById(id: String)
+
     @Query("DELETE FROM chore_templates WHERE id = :id")
     suspend fun deleteChoreTemplateById(id: String)
 

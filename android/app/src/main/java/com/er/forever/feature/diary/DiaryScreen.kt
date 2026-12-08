@@ -91,6 +91,7 @@ private val DIARY_WEATHERS = listOf("晴", "多云", "小雨", "微风", "晚霞
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiaryScreen(
+    onOpenPinOnMap: (String) -> Unit = {},
     viewModel: DiaryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -99,6 +100,7 @@ fun DiaryScreen(
     var showAlbum by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
     var showComposer by remember { mutableStateOf(false) }
+    var editingDiary by remember { mutableStateOf<DiaryFeedItem?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var commentTargetDiaryId by remember { mutableStateOf<String?>(null) }
     var deleteTargetDiary by remember { mutableStateOf<DiaryFeedItem?>(null) }
@@ -294,6 +296,12 @@ fun DiaryScreen(
                             onToggleReaction = { emoji -> viewModel.toggleReaction(item.id, emoji) },
                             onCommentClick = { commentTargetDiaryId = item.id },
                             onDeleteComment = { commentId -> viewModel.deleteComment(commentId) },
+                            onPinClick = {
+                                if (item.pinId.isNotBlank()) {
+                                    onOpenPinOnMap(item.pinId)
+                                }
+                            },
+                            onEditClick = { editingDiary = item },
                             onDeleteClick = { deleteTargetDiary = item }
                         )
                     }
@@ -303,25 +311,48 @@ fun DiaryScreen(
         }
     }
 
-    if (showComposer) {
+    if (showComposer || editingDiary != null) {
+        val targetEdit = editingDiary
         DiaryComposerSheet(
+            initialDiary = targetEdit,
             isPublishing = state.isPublishing,
             progressText = state.uploadProgressText,
             availablePins = state.availablePins,
             moodTags = state.diaryMoodTags,
             weatherTags = state.diaryWeatherTags,
-            onDismiss = { if (!state.isPublishing) showComposer = false },
-            onPublish = { content, mood, weather, uris, isPrivate, diaryDate, pinId ->
-                viewModel.publishDiary(
-                    content = content,
-                    mood = mood,
-                    weather = weather,
-                    imageUris = uris,
-                    isPrivate = isPrivate,
-                    diaryDate = diaryDate,
-                    pinId = pinId
-                ) {
+            onDismiss = {
+                if (!state.isPublishing) {
                     showComposer = false
+                    editingDiary = null
+                }
+            },
+            onPublish = { content, mood, weather, existingImages, uris, isPrivate, diaryDate, pinId ->
+                if (targetEdit != null) {
+                    viewModel.updateDiary(
+                        id = targetEdit.id,
+                        content = content,
+                        mood = mood,
+                        weather = weather,
+                        existingImages = existingImages,
+                        newImageUris = uris,
+                        isPrivate = isPrivate,
+                        diaryDate = diaryDate,
+                        pinId = pinId
+                    ) {
+                        editingDiary = null
+                    }
+                } else {
+                    viewModel.publishDiary(
+                        content = content,
+                        mood = mood,
+                        weather = weather,
+                        imageUris = uris,
+                        isPrivate = isPrivate,
+                        diaryDate = diaryDate,
+                        pinId = pinId
+                    ) {
+                        showComposer = false
+                    }
                 }
             }
         )
@@ -400,6 +431,8 @@ private fun DiaryCard(
     onToggleReaction: (String) -> Unit,
     onCommentClick: () -> Unit,
     onDeleteComment: (String) -> Unit,
+    onPinClick: () -> Unit,
+    onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     var showReactionBar by remember { mutableStateOf(false) }
@@ -474,6 +507,14 @@ private fun DiaryCard(
                 }
 
                 if (item.isMine) {
+                    IconButton(onClick = onEditClick) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "编辑",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     IconButton(onClick = onDeleteClick) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
@@ -507,6 +548,7 @@ private fun DiaryCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                        .clickable(enabled = item.pinId.isNotBlank(), onClick = onPinClick)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -686,6 +728,7 @@ private fun ImageGrid(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiaryComposerSheet(
+    initialDiary: DiaryFeedItem? = null,
     isPublishing: Boolean,
     progressText: String?,
     availablePins: List<PinSummary>,
@@ -696,6 +739,7 @@ private fun DiaryComposerSheet(
         content: String,
         mood: String,
         weather: String,
+        existingImages: List<String>,
         uris: List<Uri>,
         isPrivate: Boolean,
         diaryDate: String,
@@ -704,18 +748,25 @@ private fun DiaryComposerSheet(
 ) {
     val activeMoods = moodTags.ifEmpty { DIARY_MOODS }
     val activeWeathers = weatherTags.ifEmpty { DIARY_WEATHERS }
-    var content by remember { mutableStateOf("") }
-    var selectedMood by remember { mutableStateOf(activeMoods.first()) }
-    var selectedWeather by remember { mutableStateOf(activeWeathers.first()) }
-    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var isPrivate by remember { mutableStateOf(false) }
-    var selectedPinId by remember { mutableStateOf("") }
+    var content by remember(initialDiary?.id) { mutableStateOf(initialDiary?.content.orEmpty()) }
+    var selectedMood by remember(initialDiary?.id) {
+        mutableStateOf(initialDiary?.mood?.takeIf { it.isNotBlank() } ?: activeMoods.first())
+    }
+    var selectedWeather by remember(initialDiary?.id) {
+        mutableStateOf(initialDiary?.weather?.takeIf { it.isNotBlank() } ?: activeWeathers.first())
+    }
+    var existingImages by remember(initialDiary?.id) { mutableStateOf(initialDiary?.images.orEmpty()) }
+    var selectedUris by remember(initialDiary?.id) { mutableStateOf<List<Uri>>(emptyList()) }
+    var isPrivate by remember(initialDiary?.id) { mutableStateOf(initialDiary?.isPrivate ?: false) }
+    var selectedPinId by remember(initialDiary?.id) { mutableStateOf(initialDiary?.pinId.orEmpty()) }
+    val totalImageCount = existingImages.size + selectedUris.size
 
     val multiPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(9)
     ) { uris ->
         if (uris.isNotEmpty()) {
-            selectedUris = (selectedUris + uris).distinct().take(9)
+            val remaining = (9 - existingImages.size).coerceAtLeast(0)
+            selectedUris = (selectedUris + uris).distinct().take(remaining)
         }
     }
 
@@ -732,7 +783,7 @@ private fun DiaryComposerSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "写日记",
+                text = if (initialDiary == null) "写日记" else "修改日记",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -806,13 +857,44 @@ private fun DiaryComposerSheet(
                 }
             }
 
-            if (selectedUris.isNotEmpty()) {
+            if (existingImages.isNotEmpty() || selectedUris.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    existingImages.forEach { url ->
+                        Box(modifier = Modifier.size(72.dp)) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.6f))
+                                    .clickable {
+                                        existingImages = existingImages.filterNot { it == url }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "移除",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
                     selectedUris.forEach { uri ->
                         Box(modifier = Modifier.size(72.dp)) {
                             AsyncImage(
@@ -858,7 +940,7 @@ private fun DiaryComposerSheet(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    enabled = !isPublishing && selectedUris.size < 9
+                    enabled = !isPublishing && totalImageCount < 9
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AddPhotoAlternate,
@@ -866,7 +948,7 @@ private fun DiaryComposerSheet(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("添加照片（${selectedUris.size}/9）")
+                    Text("添加照片（$totalImageCount/9）")
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -882,9 +964,10 @@ private fun DiaryComposerSheet(
                         content,
                         selectedMood,
                         selectedWeather,
+                        existingImages,
                         selectedUris,
                         isPrivate,
-                        LocalDate.now().toString(),
+                        initialDiary?.diaryDate ?: LocalDate.now().toString(),
                         selectedPinId
                     )
                 },

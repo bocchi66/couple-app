@@ -60,7 +60,7 @@ data class ProfileUiState(
     val selfBirthday: String = "",
     val selfBirthdayLunar: Boolean = false,
     val partnerNickname: String = "",
-    val homeTitle: String = "贰",
+    val homeTitle: String = "我们俩",
     val baseUrl: String = "",
     val themePalette: ErThemePalette = ErThemePalette.ROSE,
     val themeMode: ErThemeMode = ErThemeMode.SYSTEM,
@@ -138,7 +138,7 @@ class ProfileViewModel @Inject constructor(
             selfBirthday = selfUser?.birthday.orEmpty(),
             selfBirthdayLunar = selfUser?.birthdayLunar ?: false,
             partnerNickname = partnerUser?.nickname.orEmpty(),
-            homeTitle = couple?.homeTitle?.ifBlank { "贰" } ?: "贰",
+            homeTitle = couple?.homeTitle?.ifBlank { "我们俩" } ?: "我们俩",
             baseUrl = session.baseUrl,
             themePalette = ErThemePalette.fromKey(session.themePalette),
             themeMode = ErThemeMode.fromKey(session.themeMode),
@@ -528,6 +528,10 @@ class ProfileViewModel @Inject constructor(
         if (!file.exists()) return 0L
         if (file.isFile) return file.length()
         return file.listFiles()?.sumOf { dirSize(it) } ?: 0L
+    }
+
+    fun showMessage(msg: String) {
+        controlState.update { it.copy(message = msg, errorMessage = null) }
     }
 
     fun clearMessage() {

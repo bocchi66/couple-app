@@ -50,6 +50,14 @@ data class UpdateTodoDoneRequest(
 )
 
 @Serializable
+data class UpdateTodoRequest(
+    val title: String,
+    val assignee: String = "",
+    val due: String = "",
+    @SerialName("chore_template") val choreTemplate: String = ""
+)
+
+@Serializable
 data class ChoreLogDto(
     val id: String,
     val couple: String = "",
@@ -88,6 +96,17 @@ data class ConfirmChoreRequest(
 data class ConfirmChoreResponse(
     val status: String = "",
     @SerialName("points_awarded") val pointsAwarded: Int = 0
+)
+
+@Serializable
+data class WithdrawChoreRequest(
+    @SerialName("log_id") val logId: String
+)
+
+@Serializable
+data class WithdrawChoreResponse(
+    val ok: Boolean = true,
+    val id: String = ""
 )
 
 @Serializable

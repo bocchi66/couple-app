@@ -57,16 +57,24 @@ data class DiaryFeedItem(
     val images: List<String>,
     val isPrivate: Boolean,
     val diaryDate: String,
+    val pinId: String = "",
     val pinName: String? = null,
     val pinCity: String? = null,
     val comments: List<DiaryCommentUi>,
     val reactions: List<DiaryReactionUi>
 )
 
+enum class AlbumPhotoSource(val label: String) {
+    DIARY("日记"),
+    PIN("足迹")
+}
+
 data class AlbumPhotoItem(
     val url: String,
     val date: String,
-    val caption: String
+    val caption: String,
+    val sourceType: AlbumPhotoSource = AlbumPhotoSource.DIARY,
+    val sourceLabel: String = "日记照片"
 )
 
 data class AlbumMonthGroup(
@@ -191,6 +199,7 @@ class DiaryViewModel @Inject constructor(
                 images = diaryRepository.decodeImages(entity.imagesJson),
                 isPrivate = entity.visibility == "private",
                 diaryDate = entity.diaryDate,
+                pinId = entity.pin,
                 pinName = linkedPin?.name,
                 pinCity = linkedPin?.city,
                 comments = itemComments,
@@ -198,15 +207,34 @@ class DiaryViewModel @Inject constructor(
             )
         }
 
-        val albumPhotos = feedItems.flatMap { item ->
+        val diaryPhotos = feedItems.flatMap { item ->
             item.images.map { url ->
                 AlbumPhotoItem(
                     url = url,
                     date = item.diaryDate,
-                    caption = item.content
+                    caption = item.content,
+                    sourceType = AlbumPhotoSource.DIARY,
+                    sourceLabel = if (item.mood.isNotBlank()) "日记 · ${item.mood}" else "日记照片"
                 )
             }
         }
+
+        val pinPhotos = pins.flatMap { pin ->
+            val pinDate = pin.visitedAt.ifBlank { pin.created.take(10) }
+            val placeTitle = if (pin.city.isNotBlank()) "${pin.name} · ${pin.city}" else pin.name
+            pinRepository.decodeImages(pin.imagesJson).map { url ->
+                AlbumPhotoItem(
+                    url = url,
+                    date = pinDate,
+                    caption = pin.review.ifBlank { placeTitle },
+                    sourceType = AlbumPhotoSource.PIN,
+                    sourceLabel = "足迹 · $placeTitle"
+                )
+            }
+        }
+
+        val albumPhotos = (diaryPhotos + pinPhotos)
+            .sortedByDescending { it.date }
 
         val albumGroups = albumPhotos
             .groupBy { photo ->
@@ -363,6 +391,66 @@ class DiaryViewModel @Inject constructor(
                         isPublishing = false,
                         uploadProgressText = null,
                         message = "日记已发布"
+                    )
+                }
+                onDone()
+            }.onFailure { throwable ->
+                controlState.update {
+                    it.copy(
+                        isPublishing = false,
+                        uploadProgressText = null,
+                        errorMessage = NetworkErrorMapper.toMessage(throwable)
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateDiary(
+        id: String,
+        content: String,
+        mood: String,
+        weather: String,
+        existingImages: List<String>,
+        newImageUris: List<Uri>,
+        isPrivate: Boolean,
+        diaryDate: String,
+        pinId: String = "",
+        onDone: () -> Unit
+    ) {
+        if (content.isBlank() && existingImages.isEmpty() && newImageUris.isEmpty()) {
+            controlState.update { it.copy(errorMessage = "写点文字或选几张照片吧") }
+            return
+        }
+
+        viewModelScope.launch {
+            controlState.update {
+                it.copy(
+                    isPublishing = true,
+                    uploadProgressText = "准备保存修改...",
+                    errorMessage = null,
+                    message = null
+                )
+            }
+            diaryRepository.updateDiary(
+                id = id,
+                content = content,
+                mood = mood,
+                weather = weather,
+                existingImages = existingImages,
+                newImageUris = newImageUris,
+                visibility = if (isPrivate) "private" else "couple",
+                diaryDate = diaryDate,
+                pinId = pinId,
+                onProgress = { progress ->
+                    controlState.update { it.copy(uploadProgressText = progress) }
+                }
+            ).onSuccess {
+                controlState.update {
+                    it.copy(
+                        isPublishing = false,
+                        uploadProgressText = null,
+                        message = "日记已更新"
                     )
                 }
                 onDone()

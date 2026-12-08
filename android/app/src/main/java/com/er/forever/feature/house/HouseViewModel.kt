@@ -228,9 +228,34 @@ class HouseViewModel @Inject constructor(
         }
     }
 
+    fun updateTodo(
+        id: String,
+        title: String,
+        assignee: String,
+        due: String,
+        choreTemplateId: String,
+        onDone: () -> Unit
+    ) {
+        if (title.isBlank()) {
+            controlState.update { it.copy(errorMessage = "请输入待办内容") }
+            return
+        }
+        runBusyAction(successMsg = "已更新待办", onSuccess = onDone) {
+            houseRepository.updateTodo(id, title, assignee, due, choreTemplateId).getOrThrow()
+        }
+    }
+
     fun deleteTodo(id: String) {
         runBusyAction(successMsg = "已删除待办") {
             houseRepository.deleteTodo(id).getOrThrow()
+        }
+    }
+
+    fun deleteCompletedTodos() {
+        val ids = uiState.value.completedTodos.map { it.id }
+        if (ids.isEmpty()) return
+        runBusyAction(successMsg = "已清空已完成待办") {
+            houseRepository.deleteTodos(ids).getOrThrow()
         }
     }
 
@@ -271,6 +296,12 @@ class HouseViewModel @Inject constructor(
         val msg = if (approve) "已确认，积分已到账" else "已驳回该打卡"
         runBusyAction(successMsg = msg) {
             houseRepository.confirmChore(logId, approve, bonus).getOrThrow()
+        }
+    }
+
+    fun withdrawChoreLog(logId: String) {
+        runBusyAction(successMsg = "已撤回该条打卡记录") {
+            houseRepository.withdrawChoreLog(logId).getOrThrow()
         }
     }
 

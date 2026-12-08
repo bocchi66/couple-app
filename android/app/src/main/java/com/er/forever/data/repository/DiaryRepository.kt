@@ -14,6 +14,7 @@ import com.er.forever.core.network.PocketBaseSseClient
 import com.er.forever.core.network.dto.CreateDiaryCommentRequest
 import com.er.forever.core.network.dto.CreateDiaryReactionRequest
 import com.er.forever.core.network.dto.CreateDiaryRequest
+import com.er.forever.core.network.dto.UpdateDiaryRequest
 import com.er.forever.core.network.dto.UploadSignRequest
 import com.er.forever.core.util.ImageUploadUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -106,19 +107,10 @@ class DiaryRepository @Inject constructor(
         }
     }
 
-    suspend fun publishDiary(
-        content: String,
-        mood: String,
-        weather: String,
+    private suspend fun uploadDiaryImages(
         imageUris: List<Uri>,
-        visibility: String,
-        diaryDate: String = LocalDate.now().toString(),
-        pinId: String = "",
         onProgress: (String) -> Unit
-    ): Result<Unit> = runCatching {
-        val session = sessionManager.sessionFlow.first()
-        val coupleId = resolveCoupleId()
-
+    ): List<String> {
         val uploadedUrls = mutableListOf<String>()
         imageUris.forEachIndexed { index, uri ->
             onProgress("正在上传第 ${index + 1}/${imageUris.size} 张图片...")
@@ -136,6 +128,22 @@ class DiaryRepository @Inject constructor(
             }
             uploadedUrls.add(sign.publicUrl)
         }
+        return uploadedUrls
+    }
+
+    suspend fun publishDiary(
+        content: String,
+        mood: String,
+        weather: String,
+        imageUris: List<Uri>,
+        visibility: String,
+        diaryDate: String = LocalDate.now().toString(),
+        pinId: String = "",
+        onProgress: (String) -> Unit
+    ): Result<Unit> = runCatching {
+        val session = sessionManager.sessionFlow.first()
+        val coupleId = resolveCoupleId()
+        val uploadedUrls = uploadDiaryImages(imageUris, onProgress)
 
         onProgress("正在保存日记...")
         val created = api.createDiary(
@@ -168,6 +176,56 @@ class DiaryRepository @Inject constructor(
                     diaryDate = created.diaryDate.ifBlank { diaryDate },
                     pin = created.pin,
                     created = created.created
+                )
+            )
+        )
+    }
+
+    suspend fun updateDiary(
+        id: String,
+        content: String,
+        mood: String,
+        weather: String,
+        existingImages: List<String>,
+        newImageUris: List<Uri>,
+        visibility: String,
+        diaryDate: String,
+        pinId: String = "",
+        onProgress: (String) -> Unit
+    ): Result<Unit> = runCatching {
+        val uploadedUrls = uploadDiaryImages(newImageUris, onProgress)
+        val mergedImages = (existingImages + uploadedUrls).distinct()
+
+        onProgress("正在保存修改...")
+        val updated = api.updateDiary(
+            id = id,
+            body = UpdateDiaryRequest(
+                content = content.trim(),
+                mood = mood.trim(),
+                weather = weather.trim(),
+                images = mergedImages,
+                visibility = visibility,
+                diaryDate = diaryDate,
+                pin = pinId
+            )
+        )
+        diaryDao.insertDiaries(
+            listOf(
+                DiaryEntity(
+                    id = updated.id,
+                    couple = updated.couple,
+                    author = updated.author,
+                    content = updated.content,
+                    mood = updated.mood,
+                    weather = updated.weather,
+                    imagesJson = json.encodeToString(
+                        ListSerializer(String.serializer()),
+                        updated.images ?: mergedImages
+                    ),
+                    visibility = updated.visibility.ifBlank { visibility },
+                    diaryDate = updated.diaryDate.ifBlank { diaryDate },
+                    pin = updated.pin,
+                    created = updated.created
                 )
             )
         )

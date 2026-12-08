@@ -41,7 +41,7 @@ data class MoodDayRecord(
 )
 
 data class HomeUiState(
-    val homeTitle: String = "贰",
+    val homeTitle: String = "我们俩",
     val selfNickname: String = "",
     val partnerNickname: String = "",
     val selfAvatarUrl: String? = null,
@@ -175,7 +175,7 @@ class HomeViewModel @Inject constructor(
         val moodOptions = PersonalizationDefaults.toMoodOptions(customMoods)
 
         HomeUiState(
-            homeTitle = couple?.homeTitle?.ifBlank { "贰" } ?: "贰",
+            homeTitle = couple?.homeTitle?.ifBlank { "我们俩" } ?: "我们俩",
             selfNickname = users.selfName,
             partnerNickname = users.partnerName,
             selfAvatarUrl = users.selfAvatarUrl,

@@ -44,9 +44,12 @@ fun ErApp(
             )
             AppGateState.NeedsPairing -> PairingScreen(
                 onPairedSuccess = { viewModel.onPairedSuccess() },
+                onSkipPairing = { viewModel.enterWithoutPairing() },
                 onLogout = { viewModel.logout() }
             )
-            AppGateState.Ready -> MainScreen(
+            is AppGateState.Ready -> MainScreen(
+                isPaired = (gateState as AppGateState.Ready).isPaired,
+                onGoToPairing = { viewModel.openPairing() },
                 onLogout = { viewModel.logout() }
             )
         }
@@ -63,7 +66,7 @@ private fun SplashLoadingScreen() {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "贰",
+                text = "我们俩",
                 style = MaterialTheme.typography.displayLarge,
                 color = MaterialTheme.colorScheme.primary
             )

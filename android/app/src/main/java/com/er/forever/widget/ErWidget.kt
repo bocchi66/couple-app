@@ -60,7 +60,7 @@ class ErWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "贰",
+                        text = "我们俩",
                         style = TextStyle(
                             color = accentColor,
                             fontSize = 15.sp,
@@ -84,7 +84,7 @@ class ErWidget : GlanceAppWidget() {
                 Spacer(modifier = GlanceModifier.height(8.dp))
 
                 Text(
-                    text = if (daysTogether != null) "在一起第 $daysTogether 天" else "打开「贰」完成配对",
+                    text = if (daysTogether != null) "在一起第 $daysTogether 天" else "打开「我们俩」完成配对",
                     style = TextStyle(
                         color = textColor,
                         fontSize = 22.sp,

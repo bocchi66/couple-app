@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -25,10 +26,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -64,6 +67,8 @@ private enum class MainTab(
 
 @Composable
 fun MainScreen(
+    isPaired: Boolean = true,
+    onGoToPairing: () -> Unit = {},
     onLogout: () -> Unit,
     houseViewModel: HouseViewModel = hiltViewModel(),
     mainViewModel: MainViewModel = hiltViewModel()
@@ -73,18 +78,28 @@ fun MainScreen(
     val currentDestination = navBackStackEntry?.destination
     val isMapTab = currentDestination?.hierarchy?.any { it.route == MainTab.MAP.route } == true
     var hasVisitedMap by rememberSaveable { mutableStateOf(false) }
+    var focusedPinId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showBindPrompt by remember { mutableStateOf(false) }
     LaunchedEffect(isMapTab) {
         if (isMapTab) {
             hasVisitedMap = true
         }
     }
     val houseState by houseViewModel.uiState.collectAsStateWithLifecycle()
-    val houseBadgeCount = houseState.pendingConfirmLogs.size + houseState.pendingFulfillCoupons.size
+    val houseBadgeCount = if (isPaired) {
+        houseState.pendingConfirmLogs.size + houseState.pendingFulfillCoupons.size
+    } else {
+        0
+    }
     val isOnline by mainViewModel.isOnline.collectAsStateWithLifecycle()
     val pendingPushTab by mainViewModel.pendingPushTab.collectAsStateWithLifecycle()
     val pendingUpdate by mainViewModel.pendingUpdate.collectAsStateWithLifecycle()
 
     fun navigateToTab(route: String) {
+        if (!isPaired && route != MainTab.PROFILE.route) {
+            showBindPrompt = true
+            return
+        }
         val target = MainTab.entries.firstOrNull { it.route == route }?.route ?: return
         navController.navigate(target) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -95,13 +110,15 @@ fun MainScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        mainViewModel.onStartUp()
+    LaunchedEffect(isPaired) {
+        if (isPaired) {
+            mainViewModel.onStartUp()
+        }
     }
 
-    LaunchedEffect(pendingPushTab) {
+    LaunchedEffect(pendingPushTab, isPaired) {
         val target = pendingPushTab
-        if (!target.isNullOrBlank()) {
+        if (isPaired && !target.isNullOrBlank()) {
             navigateToTab(target)
             mainViewModel.consumePushTab()
         }
@@ -118,13 +135,7 @@ fun MainScreen(
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
+                            navigateToTab(tab.route)
                         },
                         icon = {
                             if (tab == MainTab.HOUSE && houseBadgeCount > 0) {
@@ -183,19 +194,23 @@ fun MainScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                if (hasVisitedMap) {
+                if (hasVisitedMap && isPaired) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(if (isMapTab) 1f else 0f)
                     ) {
-                        MapScreen(isActive = isMapTab)
+                        MapScreen(
+                            isActive = isMapTab,
+                            focusedPinId = focusedPinId,
+                            onConsumeFocusedPin = { focusedPinId = null }
+                        )
                     }
                 }
 
                 NavHost(
                     navController = navController,
-                    startDestination = MainTab.HOME.route,
+                    startDestination = if (isPaired) MainTab.HOME.route else MainTab.PROFILE.route,
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(if (isMapTab) 0f else 1f),
@@ -207,10 +222,23 @@ fun MainScreen(
                     composable(MainTab.HOME.route) {
                         HomeScreen(onNavigateTab = ::navigateToTab)
                     }
-                    composable(MainTab.DIARY.route) { DiaryScreen() }
+                    composable(MainTab.DIARY.route) {
+                        DiaryScreen(
+                            onOpenPinOnMap = { pinId ->
+                                focusedPinId = pinId
+                                navigateToTab(MainTab.MAP.route)
+                            }
+                        )
+                    }
                     composable(MainTab.MAP.route) { Box(modifier = Modifier.fillMaxSize()) }
                     composable(MainTab.HOUSE.route) { HouseScreen() }
-                    composable(MainTab.PROFILE.route) { ProfileScreen(onLogout = onLogout) }
+                    composable(MainTab.PROFILE.route) {
+                        ProfileScreen(
+                            isPaired = isPaired,
+                            onGoToPairing = onGoToPairing,
+                            onLogout = onLogout
+                        )
+                    }
                 }
             }
         }
@@ -221,6 +249,29 @@ fun MainScreen(
             version = version,
             updateManager = mainViewModel.updateManager,
             onDismiss = mainViewModel::dismissUpdate
+        )
+    }
+
+    if (showBindPrompt) {
+        AlertDialog(
+            onDismissRequest = { showBindPrompt = false },
+            title = { Text("请先绑定另一半") },
+            text = { Text("未绑定邀请码时仅开放修改个人信息功能，绑定后即可解锁首页、日记、地图、家等全部功能。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBindPrompt = false
+                        onGoToPairing()
+                    }
+                ) {
+                    Text("去绑定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBindPrompt = false }) {
+                    Text("稍后再说")
+                }
+            }
         )
     }
 }

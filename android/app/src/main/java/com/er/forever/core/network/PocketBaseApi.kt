@@ -25,6 +25,7 @@ import com.er.forever.core.network.dto.CreateTodoRequest
 import com.er.forever.core.network.dto.DiaryCommentDto
 import com.er.forever.core.network.dto.DiaryDto
 import com.er.forever.core.network.dto.DiaryReactionDto
+import com.er.forever.core.network.dto.UpdateDiaryRequest
 import com.er.forever.core.network.dto.FulfillCouponRequest
 import com.er.forever.core.network.dto.InviteResponse
 import com.er.forever.core.network.dto.JoinCoupleRequest
@@ -40,6 +41,7 @@ import com.er.forever.core.network.dto.RegisterPushRequest
 import com.er.forever.core.network.dto.RegisterPushResponse
 import com.er.forever.core.network.dto.RegisterRequest
 import com.er.forever.core.network.dto.RegisterWithCodeRequest
+import com.er.forever.core.network.dto.ReportLocationRequest
 import com.er.forever.core.network.dto.RewardDto
 import com.er.forever.core.network.dto.SaveAnniversaryRequest
 import com.er.forever.core.network.dto.SendEmailCodeRequest
@@ -56,11 +58,15 @@ import com.er.forever.core.network.dto.UpdateProfileRequest
 import com.er.forever.core.network.dto.UpdateStartDateRequest
 import com.er.forever.core.network.dto.UpdateStartDateResponse
 import com.er.forever.core.network.dto.UpdateTodoDoneRequest
+import com.er.forever.core.network.dto.UpdateTodoRequest
 import com.er.forever.core.network.dto.UploadSignRequest
+import com.er.forever.core.network.dto.WithdrawChoreRequest
+import com.er.forever.core.network.dto.WithdrawChoreResponse
 import com.er.forever.core.network.dto.UploadSignResponse
 import com.er.forever.core.network.dto.UpsertMoodRequest
 import com.er.forever.core.network.dto.UseCouponRequest
 import com.er.forever.core.network.dto.UserDto
+import com.er.forever.core.network.dto.UserLocationDto
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -178,6 +184,9 @@ interface PocketBaseApi {
     @POST("api/collections/diaries/records")
     suspend fun createDiary(@Body body: CreateDiaryRequest): DiaryDto
 
+    @PATCH("api/collections/diaries/records/{id}")
+    suspend fun updateDiary(@Path("id") id: String, @Body body: UpdateDiaryRequest): DiaryDto
+
     @DELETE("api/collections/diaries/records/{id}")
     suspend fun deleteDiary(@Path("id") id: String): Response<Unit>
 
@@ -220,6 +229,12 @@ interface PocketBaseApi {
         @Body body: UpdateTodoDoneRequest
     ): TodoDto
 
+    @PATCH("api/collections/todos/records/{id}")
+    suspend fun updateTodo(
+        @Path("id") id: String,
+        @Body body: UpdateTodoRequest
+    ): TodoDto
+
     @DELETE("api/collections/todos/records/{id}")
     suspend fun deleteTodo(@Path("id") id: String): Response<Unit>
 
@@ -246,6 +261,9 @@ interface PocketBaseApi {
 
     @POST("api/chore/confirm")
     suspend fun confirmChore(@Body body: ConfirmChoreRequest): ConfirmChoreResponse
+
+    @POST("api/chore/withdraw")
+    suspend fun withdrawChoreLog(@Body body: WithdrawChoreRequest): WithdrawChoreResponse
 
     @GET("api/collections/points_ledger/records")
     suspend fun listPointsLedger(
@@ -301,6 +319,14 @@ interface PocketBaseApi {
 
     @DELETE("api/collections/pins/records/{id}")
     suspend fun deletePin(@Path("id") id: String): Response<Unit>
+
+    @GET("api/collections/user_locations/records")
+    suspend fun listUserLocations(
+        @Query("perPage") perPage: Int = 10
+    ): PbListResponse<UserLocationDto>
+
+    @POST("api/location/report")
+    suspend fun reportLocation(@Body body: ReportLocationRequest): UserLocationDto
 
     // v0.6 推送、最近动态与应用更新
     @POST("api/push/register")

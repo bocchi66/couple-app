@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,8 +48,16 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.er.forever.feature.diary.AlbumMonthGroup
 import com.er.forever.feature.diary.AlbumPhotoItem
+import com.er.forever.feature.diary.AlbumPhotoSource
 import com.er.forever.feature.diary.DiaryViewModel
+
+private enum class AlbumFilter(val label: String) {
+    ALL("全部"),
+    DIARY("日记"),
+    PIN("足迹")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +67,19 @@ fun AlbumScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var previewPhoto by remember { mutableStateOf<AlbumPhotoItem?>(null) }
+    var filter by remember { mutableStateOf(AlbumFilter.ALL) }
+
+    val filteredGroups = remember(state.albumGroups, filter) {
+        if (filter == AlbumFilter.ALL) {
+            state.albumGroups
+        } else {
+            val targetSource = if (filter == AlbumFilter.DIARY) AlbumPhotoSource.DIARY else AlbumPhotoSource.PIN
+            state.albumGroups.mapNotNull { group ->
+                val photos = group.photos.filter { it.sourceType == targetSource }
+                if (photos.isEmpty()) null else AlbumMonthGroup(monthLabel = group.monthLabel, photos = photos)
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -86,35 +108,52 @@ fun AlbumScreen(
             )
         }
     ) { innerPadding ->
-        if (state.albumGroups.isEmpty()) {
-            Box(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Text(
-                        text = "相册会自动收录你们写日记时上传的照片，快去写第一篇带图的日记吧。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp)
+                AlbumFilter.entries.forEach { item ->
+                    FilterChip(
+                        selected = filter == item,
+                        onClick = { filter = item },
+                        label = { Text(item.label) }
                     )
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                items(state.albumGroups, key = { it.monthLabel }) { group ->
+
+            if (filteredGroups.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Text(
+                            text = "相册会自动收录你们日记与地图足迹中上传的照片，快去记录第一张回忆吧。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp)
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    items(filteredGroups, key = { it.monthLabel }) { group ->
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "${group.monthLabel}（${group.photos.size} 张）",
@@ -151,6 +190,7 @@ fun AlbumScreen(
                 }
                 item { Spacer(modifier = Modifier.height(12.dp)) }
             }
+        }
         }
     }
 
@@ -194,7 +234,7 @@ fun AlbumScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = photo.date,
+                        text = listOf(photo.date, photo.sourceLabel).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.8f)
                     )

@@ -61,6 +61,7 @@ import java.time.ZoneOffset
 @Composable
 fun PairingScreen(
     onPairedSuccess: () -> Unit,
+    onSkipPairing: () -> Unit,
     onLogout: () -> Unit,
     viewModel: PairingViewModel = hiltViewModel()
 ) {
@@ -267,6 +268,14 @@ fun PairingScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onSkipPairing,
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text("暂不绑定邀请码，先进入 APP（仅可修改个人信息）")
+            }
         }
     }
 

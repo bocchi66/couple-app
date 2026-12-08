@@ -8,12 +8,17 @@ import com.er.forever.core.database.entity.PinEntity
 import com.er.forever.core.datastore.SessionManager
 import com.er.forever.core.network.PocketBaseApi
 import com.er.forever.core.network.PocketBaseSseClient
+import com.er.forever.core.network.dto.ReportLocationRequest
 import com.er.forever.core.network.dto.SavePinRequest
 import com.er.forever.core.network.dto.UploadSignRequest
+import com.er.forever.core.network.dto.UserLocationDto
 import com.er.forever.core.util.ImageUploadUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -38,12 +43,46 @@ class PinRepository @Inject constructor(
     val pinsFlow: Flow<List<PinEntity>> = pinDao.observePins()
     val realtimeEvents = sseClient.events
 
+    private val _locationsFlow = MutableStateFlow<List<UserLocationDto>>(emptyList())
+    val locationsFlow: StateFlow<List<UserLocationDto>> = _locationsFlow.asStateFlow()
+
     fun startRealtime() {
-        sseClient.connect(listOf("pins"))
+        sseClient.connect(listOf("pins", "user_locations"))
     }
 
     fun stopRealtime() {
         sseClient.disconnect()
+    }
+
+    suspend fun refreshLocations(): Result<Unit> = runCatching {
+        _locationsFlow.value = api.listUserLocations().items
+    }
+
+    suspend fun reportLocation(
+        lat: Double?,
+        lng: Double?,
+        city: String,
+        address: String,
+        sharing: Boolean
+    ): Result<UserLocationDto> = runCatching {
+        val dto = api.reportLocation(
+            ReportLocationRequest(
+                lat = lat,
+                lng = lng,
+                city = city,
+                address = address,
+                sharing = sharing
+            )
+        )
+        val current = _locationsFlow.value.toMutableList()
+        val idx = current.indexOfFirst { it.user == dto.user }
+        if (idx >= 0) {
+            current[idx] = dto
+        } else {
+            current.add(dto)
+        }
+        _locationsFlow.value = current
+        dto
     }
 
     suspend fun refreshPins(): Result<Unit> = runCatching {

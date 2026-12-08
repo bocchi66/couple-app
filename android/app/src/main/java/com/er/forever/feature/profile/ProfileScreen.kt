@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -77,8 +79,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -108,13 +112,17 @@ import java.time.ZoneOffset
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
+    isPaired: Boolean = true,
+    onGoToPairing: () -> Unit = {},
     onLogout: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showBindPrompt by remember { mutableStateOf(false) }
     var showEditProfile by remember { mutableStateOf(false) }
     var showEditHomeTitle by remember { mutableStateOf(false) }
     var showAlbum by remember { mutableStateOf(false) }
@@ -127,6 +135,10 @@ fun ProfileScreen(
     var showPersonalization by remember { mutableStateOf(false) }
     var versionTapCount by remember { mutableIntStateOf(0) }
     var lastVersionTapAt by remember { mutableLongStateOf(0L) }
+
+    fun requirePaired(action: () -> Unit) {
+        if (isPaired) action() else showBindPrompt = true
+    }
 
     if (showAlbum) {
         AlbumScreen(onBack = { showAlbum = false })
@@ -183,6 +195,42 @@ fun ProfileScreen(
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
+
+            if (!isPaired) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "尚未绑定另一半",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "当前仅可修改个人信息，绑定邀请码后即可解锁全部情侣功能",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Button(onClick = onGoToPairing) {
+                            Text("去绑定")
+                        }
+                    }
+                }
+            }
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -279,7 +327,7 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.large)
-                    .clickable { showAlbum = true },
+                    .clickable { requirePaired { showAlbum = true } },
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
@@ -319,7 +367,7 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.large)
-                    .clickable { showPersonalization = true },
+                    .clickable { requirePaired { showPersonalization = true } },
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
@@ -386,16 +434,18 @@ fun ProfileScreen(
                             Switch(
                                 checked = state.pushEnabled,
                                 onCheckedChange = { enabled ->
-                                    viewModel.setPushEnabled(enabled)
-                                    if (enabled) {
-                                        showPushPermissionDialog = true
+                                    requirePaired {
+                                        viewModel.setPushEnabled(enabled)
+                                        if (enabled) {
+                                            showPushPermissionDialog = true
+                                        }
                                     }
                                 }
                             )
                         }
 
                         TextButton(
-                            onClick = viewModel::sendTestPush,
+                            onClick = { requirePaired { viewModel.sendTestPush() } },
                             enabled = !state.isSaving
                         ) {
                             Text("发送测试推送")
@@ -410,7 +460,7 @@ fun ProfileScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { viewModel.clearImageCache() }
+                            .clickable { requirePaired { viewModel.clearImageCache() } }
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -441,7 +491,7 @@ fun ProfileScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showChangePassword = true }
+                            .clickable { requirePaired { showChangePassword = true } }
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -472,7 +522,7 @@ fun ProfileScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showBackupSheet = true }
+                            .clickable { requirePaired { showBackupSheet = true } }
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -543,7 +593,7 @@ fun ProfileScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { viewModel.checkForUpdate() }
+                                    .clickable { requirePaired { viewModel.checkForUpdate() } }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -557,7 +607,7 @@ fun ProfileScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showSponsorDialog = true }
+                            .clickable { requirePaired { showSponsorDialog = true } }
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -579,6 +629,57 @@ fun ProfileScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+
+                    val githubUrl = "https://github.com/bocchi66/couple-app"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(githubUrl))
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Code,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "GitHub 项目地址",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = githubUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(githubUrl))
+                                viewModel.showMessage("已复制项目地址")
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "复制地址",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -594,6 +695,29 @@ fun ProfileScreen(
             }
         }
     }
+    }
+
+    if (showBindPrompt) {
+        AlertDialog(
+            onDismissRequest = { showBindPrompt = false },
+            title = { Text("请先绑定另一半") },
+            text = { Text("未绑定邀请码时仅支持修改个人信息，绑定后即可使用全部功能。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBindPrompt = false
+                        onGoToPairing()
+                    }
+                ) {
+                    Text("去绑定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBindPrompt = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 
     if (showEditProfile) {
@@ -773,7 +897,7 @@ private fun HomeTitleEditorDialog(
             OutlinedTextField(
                 value = title,
                 onValueChange = { if (it.length <= 20) title = it },
-                label = { Text("文字（最多 20 字，留空恢复默认「贰」）") },
+                label = { Text("文字（最多 20 字，留空恢复默认「我们俩」）") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

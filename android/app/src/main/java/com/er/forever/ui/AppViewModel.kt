@@ -22,7 +22,7 @@ sealed interface AppGateState {
     data object Loading : AppGateState
     data object Unauthenticated : AppGateState
     data object NeedsPairing : AppGateState
-    data object Ready : AppGateState
+    data class Ready(val isPaired: Boolean) : AppGateState
 }
 
 @HiltViewModel
@@ -58,7 +58,7 @@ class AppViewModel @Inject constructor(
             val refreshResult = authRepository.refreshSession()
             refreshResult.onSuccess { me ->
                 _gateState.value = if (me.paired) {
-                    AppGateState.Ready
+                    AppGateState.Ready(isPaired = true)
                 } else {
                     AppGateState.NeedsPairing
                 }
@@ -70,9 +70,9 @@ class AppViewModel @Inject constructor(
                     // 在线优先 + 只读缓存：离线且本地已配对时允许进入浏览历史
                     val cachedCouple = authRepository.coupleFlow.first()
                     _gateState.value = if (cachedCouple?.paired == true) {
-                        AppGateState.Ready
+                        AppGateState.Ready(isPaired = true)
                     } else if (session.coupleId.isNotBlank()) {
-                        AppGateState.Ready
+                        AppGateState.Ready(isPaired = true)
                     } else {
                         AppGateState.NeedsPairing
                     }
@@ -82,11 +82,19 @@ class AppViewModel @Inject constructor(
     }
 
     fun onAuthSuccess(paired: Boolean) {
-        _gateState.value = if (paired) AppGateState.Ready else AppGateState.NeedsPairing
+        _gateState.value = if (paired) AppGateState.Ready(isPaired = true) else AppGateState.NeedsPairing
     }
 
     fun onPairedSuccess() {
-        _gateState.value = AppGateState.Ready
+        _gateState.value = AppGateState.Ready(isPaired = true)
+    }
+
+    fun enterWithoutPairing() {
+        _gateState.value = AppGateState.Ready(isPaired = false)
+    }
+
+    fun openPairing() {
+        _gateState.value = AppGateState.NeedsPairing
     }
 
     fun logout() {

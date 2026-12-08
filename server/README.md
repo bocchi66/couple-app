@@ -1,4 +1,4 @@
-# 贰 · 服务端部署（PocketBase + 宿主机 Nginx）
+# 我们俩 · 服务端部署（PocketBase + 宿主机 Nginx）
 
 适用于 2 核 2G 云服务器（已备案域名，宿主机已有 Nginx / 宝塔面板提供 HTTPS）。
 

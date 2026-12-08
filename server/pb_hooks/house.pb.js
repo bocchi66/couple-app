@@ -75,6 +75,47 @@ routerAdd("POST", "/api/chore/confirm", (e) => {
     });
 }, $apis.requireAuth());
 
+// POST /api/chore/withdraw
+// 撤回本人发起且尚处于待确认状态的家务打卡
+routerAdd("POST", "/api/chore/withdraw", (e) => {
+    const auth = e.auth;
+    if (!auth) return e.unauthorizedError("请先登录", null);
+
+    const body = e.requestInfo().body || {};
+    const logId = String(body.log_id || "").trim();
+    if (!logId) return e.badRequestError("缺少打卡记录 ID", null);
+
+    const myCouple = auth.getString("couple");
+    if (!myCouple) return e.badRequestError("尚未绑定伴侣", null);
+
+    let errMsg = "";
+    try {
+        $app.runInTransaction((txApp) => {
+            const log = txApp.findRecordById("chore_logs", logId);
+            if (log.getString("couple") !== myCouple) {
+                errMsg = "无权操作该记录";
+                throw new Error(errMsg);
+            }
+            if (log.getString("user") !== auth.id) {
+                errMsg = "只能撤回自己发起的打卡";
+                throw new Error(errMsg);
+            }
+            if (log.getString("status") !== "pending") {
+                errMsg = "仅待确认的打卡可撤回";
+                throw new Error(errMsg);
+            }
+            txApp.delete(log);
+        });
+    } catch (err) {
+        return e.badRequestError(errMsg || "撤回失败，请稍后重试", null);
+    }
+
+    return e.json(200, {
+        ok: true,
+        id: logId,
+    });
+}, $apis.requireAuth());
+
 // POST /api/reward/redeem
 // 使用积分兑换奖励，在事务中校验余额、扣分并生成券
 routerAdd("POST", "/api/reward/redeem", (e) => {

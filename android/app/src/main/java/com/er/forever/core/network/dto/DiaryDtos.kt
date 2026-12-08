@@ -46,6 +46,17 @@ data class CreateDiaryRequest(
 )
 
 @Serializable
+data class UpdateDiaryRequest(
+    val content: String,
+    val mood: String,
+    val weather: String,
+    val images: List<String>,
+    val visibility: String,
+    @SerialName("diary_date") val diaryDate: String,
+    val pin: String = ""
+)
+
+@Serializable
 data class DiaryCommentDto(
     val id: String,
     val couple: String = "",
