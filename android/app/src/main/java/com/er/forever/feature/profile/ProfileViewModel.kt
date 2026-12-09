@@ -453,6 +453,25 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun unbindCouple(onDone: () -> Unit) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, errorMessage = null) }
+            authRepository.unbindCouple()
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "已解除伴侣绑定") }
+                    onDone()
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isSaving = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
     fun sendChangePasswordCode() {
         val ctrl = controlState.value
         if (ctrl.isSendingPasswordCode || ctrl.passwordCodeCountdown > 0) return

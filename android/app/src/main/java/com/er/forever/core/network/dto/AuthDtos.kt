@@ -141,8 +141,14 @@ data class JoinCoupleRequest(
 @Serializable
 data class CoupleMeResponse(
     val paired: Boolean = false,
+    val restored: Boolean = false,
     val couple: CoupleDto? = null,
     val partner: PartnerSummaryDto? = null
+)
+
+@Serializable
+data class UnbindCoupleResponse(
+    val ok: Boolean = true
 )
 
 @Serializable

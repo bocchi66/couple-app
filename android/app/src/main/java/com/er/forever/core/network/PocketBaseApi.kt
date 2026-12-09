@@ -47,6 +47,7 @@ import com.er.forever.core.network.dto.SaveAnniversaryRequest
 import com.er.forever.core.network.dto.SendEmailCodeRequest
 import com.er.forever.core.network.dto.SimpleOkResponse
 import com.er.forever.core.network.dto.TestPushResponse
+import com.er.forever.core.network.dto.UnbindCoupleResponse
 import com.er.forever.core.network.dto.SavePinRequest
 import com.er.forever.core.network.dto.TodoDto
 import com.er.forever.core.network.dto.UpdateAnniversaryOrderRequest
@@ -119,6 +120,9 @@ interface PocketBaseApi {
 
     @POST("api/couple/join")
     suspend fun joinCouple(@Body body: JoinCoupleRequest): CoupleMeResponse
+
+    @POST("api/couple/unbind")
+    suspend fun unbindCouple(): UnbindCoupleResponse
 
     @GET("api/couple/me")
     suspend fun getCoupleMe(): CoupleMeResponse

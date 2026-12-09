@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -73,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +97,7 @@ import com.er.forever.core.database.entity.RewardEntity
 import com.er.forever.core.database.entity.TodoEntity
 import com.er.forever.core.ui.component.EmojiPickerField
 import com.er.forever.core.util.DateCalculator
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -107,7 +111,8 @@ fun HouseScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { houseSubTabs.size })
+    val coroutineScope = rememberCoroutineScope()
 
     var showLedgerSheet by remember { mutableStateOf(false) }
     var showAddTodo by remember { mutableStateOf(false) }
@@ -115,6 +120,7 @@ fun HouseScreen(
     var deletingTodo by remember { mutableStateOf<TodoEntity?>(null) }
     var showClearCompletedConfirm by remember { mutableStateOf(false) }
     var showAddChoreTemplate by remember { mutableStateOf(false) }
+    var deletingChoreTemplate by remember { mutableStateOf<ChoreTemplateEntity?>(null) }
     var checkingInTemplate by remember { mutableStateOf<ChoreTemplateEntity?>(null) }
     var confirmingLog by remember { mutableStateOf<ChoreLogEntity?>(null) }
     var withdrawingLog by remember { mutableStateOf<ChoreLogEntity?>(null) }
@@ -197,10 +203,10 @@ fun HouseScreen(
             )
         },
         floatingActionButton = {
-            if (selectedTab != 3) {
+            if (pagerState.currentPage != 3) {
                 FloatingActionButton(
                     onClick = {
-                        when (selectedTab) {
+                        when (pagerState.currentPage) {
                             0 -> showAddTodo = true
                             1 -> showAddChoreTemplate = true
                             2 -> showAddReward = true
@@ -220,47 +226,58 @@ fun HouseScreen(
                 .padding(innerPadding)
         ) {
             PrimaryTabRow(
-                selectedTabIndex = selectedTab,
+                selectedTabIndex = pagerState.currentPage,
                 containerColor = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.primary
             ) {
                 houseSubTabs.forEachIndexed { index, title ->
                     Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        selected = pagerState.currentPage == index,
+                        onClick = {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(index)
+                            }
+                        },
                         text = { Text(title) }
                     )
                 }
             }
 
-            when (selectedTab) {
-                0 -> TodosTab(
-                    state = state,
-                    onToggle = viewModel::toggleTodo,
-                    onEdit = { editingTodo = it },
-                    onRequestDelete = { deletingTodo = it },
-                    onRequestClearCompleted = { showClearCompletedConfirm = true }
-                )
-                1 -> ChoresTab(
-                    state = state,
-                    onSeedDefaults = viewModel::seedDefaultChores,
-                    onClickTemplate = { checkingInTemplate = it },
-                    onDeleteTemplate = viewModel::deleteChoreTemplate,
-                    onClickConfirmLog = { confirmingLog = it },
-                    onRequestWithdrawLog = { withdrawingLog = it }
-                )
-                2 -> StoreTab(
-                    state = state,
-                    onSeedDefaults = viewModel::seedDefaultRewards,
-                    onRedeem = viewModel::redeemReward,
-                    onDeleteReward = viewModel::deleteReward
-                )
-                else -> CouponsTab(
-                    state = state,
-                    onClickUse = { usingCoupon = it },
-                    onCancelUse = { viewModel.cancelCouponUse(it.id) },
-                    onClickFulfill = { fulfillingCoupon = it }
-                )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) { page ->
+                when (page) {
+                    0 -> TodosTab(
+                        state = state,
+                        onToggle = viewModel::toggleTodo,
+                        onEdit = { editingTodo = it },
+                        onRequestDelete = { deletingTodo = it },
+                        onRequestClearCompleted = { showClearCompletedConfirm = true }
+                    )
+                    1 -> ChoresTab(
+                        state = state,
+                        onSeedDefaults = viewModel::seedDefaultChores,
+                        onClickTemplate = { checkingInTemplate = it },
+                        onDeleteTemplate = { deletingChoreTemplate = it },
+                        onClickConfirmLog = { confirmingLog = it },
+                        onRequestWithdrawLog = { withdrawingLog = it }
+                    )
+                    2 -> StoreTab(
+                        state = state,
+                        onSeedDefaults = viewModel::seedDefaultRewards,
+                        onRedeem = viewModel::redeemReward,
+                        onDeleteReward = viewModel::deleteReward
+                    )
+                    else -> CouponsTab(
+                        state = state,
+                        onClickUse = { usingCoupon = it },
+                        onCancelUse = { viewModel.cancelCouponUse(it.id) },
+                        onClickFulfill = { fulfillingCoupon = it }
+                    )
+                }
             }
         }
     }
@@ -359,6 +376,29 @@ fun HouseScreen(
             },
             dismissButton = {
                 TextButton(onClick = { withdrawingLog = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    deletingChoreTemplate?.let { targetTpl ->
+        AlertDialog(
+            onDismissRequest = { deletingChoreTemplate = null },
+            title = { Text("删除家务项目？") },
+            text = { Text("确认删除家务「${targetTpl.icon} ${targetTpl.name}」吗？删除后不会影响已有的打卡记录。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deletingChoreTemplate = null
+                        viewModel.deleteChoreTemplate(targetTpl.id)
+                    }
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingChoreTemplate = null }) {
                     Text("取消")
                 }
             }
@@ -660,14 +700,38 @@ private fun TodoRowCard(
                 )
             }
 
+            val isOverdue = !todo.done &&
+                todo.due.isNotBlank() &&
+                (DateCalculator.parseLocalDateOrNull(todo.due)?.isBefore(LocalDate.now()) == true)
+
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = todo.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        textDecoration = if (todo.done) TextDecoration.LineThrough else TextDecoration.None
-                    ),
-                    color = if (todo.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = todo.title,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            textDecoration = if (todo.done) TextDecoration.LineThrough else TextDecoration.None
+                        ),
+                        color = if (todo.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isOverdue) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "已过期",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
                 val meta = buildList {
                     if (assigneeName.isNotBlank()) add("负责：$assigneeName")
                     if (todo.due.isNotBlank()) add("截止：${todo.due}")
@@ -699,7 +763,7 @@ private fun ChoresTab(
     state: HouseUiState,
     onSeedDefaults: () -> Unit,
     onClickTemplate: (ChoreTemplateEntity) -> Unit,
-    onDeleteTemplate: (String) -> Unit,
+    onDeleteTemplate: (ChoreTemplateEntity) -> Unit,
     onClickConfirmLog: (ChoreLogEntity) -> Unit,
     onRequestWithdrawLog: (ChoreLogEntity) -> Unit
 ) {
@@ -853,7 +917,7 @@ private fun ChoresTab(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { onDeleteTemplate(tpl.id) },
+                                    onClick = { onDeleteTemplate(tpl) },
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(

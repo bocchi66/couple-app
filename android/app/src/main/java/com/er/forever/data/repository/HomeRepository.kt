@@ -86,24 +86,31 @@ class HomeRepository @Inject constructor(
             _recentActivitiesFlow.value = recentDeferred.await()
 
             val couple = me.couple
-            if (couple != null) {
-                sessionManager.updateCoupleId(couple.id)
-                coupleDao.upsertCouple(
-                    CoupleEntity(
-                        id = couple.id,
-                        userA = couple.userA,
-                        userB = couple.userB,
-                        startDate = couple.startDate,
-                        inviteCode = couple.inviteCode,
-                        inviteExpires = couple.inviteExpires,
-                        paired = me.paired,
-                        homeTitle = couple.homeTitle,
-                        customMoodsJson = PersonalizationDefaults.encodeCustomMoods(couple.customMoods),
-                        diaryMoodTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryMoodTags),
-                        diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
-                    )
-                )
+            if (!me.paired || couple == null) {
+                sessionManager.updateCoupleId("")
+                coupleDao.clearCouples()
+                coupleDao.clearPartnerUser()
+                homeDao.clearAnniversaries()
+                homeDao.clearMoods()
+                WidgetSnapshotStore.clearAndRefresh(context)
+                return@coroutineScope
             }
+            sessionManager.updateCoupleId(couple.id)
+            coupleDao.upsertCouple(
+                CoupleEntity(
+                    id = couple.id,
+                    userA = couple.userA,
+                    userB = couple.userB,
+                    startDate = couple.startDate,
+                    inviteCode = couple.inviteCode,
+                    inviteExpires = couple.inviteExpires,
+                    paired = me.paired,
+                    homeTitle = couple.homeTitle,
+                    customMoodsJson = PersonalizationDefaults.encodeCustomMoods(couple.customMoods),
+                    diaryMoodTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryMoodTags),
+                    diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
+                )
+            )
             val partner = me.partner
             if (partner != null) {
                 coupleDao.upsertUsers(

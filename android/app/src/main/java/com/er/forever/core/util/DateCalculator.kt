@@ -32,7 +32,11 @@ data class CountdownItem(
 object DateCalculator {
 
     fun parseLocalDateOrNull(raw: String): LocalDate? {
-        return runCatching { LocalDate.parse(raw.trim()) }.getOrNull()
+        val trimmed = raw.trim()
+        if (trimmed.length >= 10) {
+            runCatching { LocalDate.parse(trimmed.take(10)) }.getOrNull()?.let { return it }
+        }
+        return runCatching { LocalDate.parse(trimmed) }.getOrNull()
     }
 
     fun daysTogether(startDate: LocalDate, today: LocalDate = LocalDate.now()): Long {

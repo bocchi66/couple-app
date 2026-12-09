@@ -44,6 +44,23 @@ class AppViewModel @Inject constructor(
 
     init {
         bootstrap()
+        viewModelScope.launch {
+            authRepository.sessionFlow.collect { session ->
+                if (_gateState.value == AppGateState.Ready(isPaired = true) &&
+                    session.isLoggedIn &&
+                    session.coupleId.isBlank()
+                ) {
+                    _gateState.value = AppGateState.NeedsPairing
+                }
+            }
+        }
+    }
+
+    fun verifyPairingOnResume() {
+        if (_gateState.value != AppGateState.Ready(isPaired = true)) return
+        viewModelScope.launch {
+            authRepository.fetchCoupleMe()
+        }
     }
 
     fun bootstrap() {

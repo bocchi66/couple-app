@@ -256,6 +256,25 @@ class AuthRepository @Inject constructor(
         me
     }
 
+    private suspend fun clearLocalCoupleData() {
+        sessionManager.updateCoupleId("")
+        coupleDao.clearCouples()
+        coupleDao.clearPartnerUser()
+        homeDao.clearAnniversaries()
+        homeDao.clearMoods()
+        diaryDao.clearDiaries()
+        diaryDao.clearComments()
+        diaryDao.clearReactions()
+        houseDao.clearAll()
+        pinDao.clearPins()
+        WidgetSnapshotStore.clearAndRefresh(context)
+    }
+
+    suspend fun unbindCouple(): Result<Unit> = runCatching {
+        api.unbindCouple()
+        clearLocalCoupleData()
+    }
+
     suspend fun logout() {
         sessionManager.clearSession()
         coupleDao.clearCouples()
@@ -272,13 +291,12 @@ class AuthRepository @Inject constructor(
 
     private suspend fun syncCoupleCache(me: CoupleMeResponse) {
         val couple = me.couple
-        if (couple != null) {
-            sessionManager.updateCoupleId(couple.id)
-            upsertCoupleDto(couple, pairedFallback = me.paired)
-        } else {
-            sessionManager.updateCoupleId("")
-            coupleDao.clearCouples()
+        if (!me.paired || couple == null) {
+            clearLocalCoupleData()
+            return
         }
+        sessionManager.updateCoupleId(couple.id)
+        upsertCoupleDto(couple, pairedFallback = me.paired)
 
         val partner = me.partner
         if (partner != null) {

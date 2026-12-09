@@ -122,6 +122,7 @@ fun ProfileScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showUnbindConfirm by remember { mutableStateOf(false) }
     var showBindPrompt by remember { mutableStateOf(false) }
     var showEditProfile by remember { mutableStateOf(false) }
     var showEditHomeTitle by remember { mutableStateOf(false) }
@@ -514,6 +515,39 @@ fun ProfileScreen(
                         )
                     }
 
+                    if (isPaired) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showUnbindConfirm = true }
+                                .padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "解除伴侣绑定",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    text = "解除后可重新绑定，原伴侣重绑将自动恢复历史数据",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp)
@@ -697,6 +731,40 @@ fun ProfileScreen(
     }
     }
 
+    if (showUnbindConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!state.isSaving) showUnbindConfirm = false },
+            title = { Text("确认解除伴侣绑定？") },
+            text = {
+                Text("解除后双方将立即退出当前配对状态，并通知对方；原历史数据会安全保留，若之后与同一位伴侣重新配对将自动恢复全部回忆。")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.isSaving,
+                    onClick = {
+                        viewModel.unbindCouple {
+                            showUnbindConfirm = false
+                            onGoToPairing()
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (state.isSaving) "解绑中..." else "确认解绑",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !state.isSaving,
+                    onClick = { showUnbindConfirm = false }
+                ) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
     if (showBindPrompt) {
         AlertDialog(
             onDismissRequest = { showBindPrompt = false },
@@ -826,14 +894,9 @@ fun ProfileScreen(
     }
 
     if (showServerDialog) {
-        ServerUrlEditorDialog(
-            initialUrl = state.baseUrl,
-            onDismiss = { showServerDialog = false },
-            onSave = { url ->
-                viewModel.updateBaseUrl(url) {
-                    showServerDialog = false
-                }
-            }
+        CurrentServerDialog(
+            serverUrl = state.baseUrl,
+            onDismiss = { showServerDialog = false }
         )
     }
 
@@ -1099,16 +1162,13 @@ private fun ChangePasswordDialog(
 }
 
 @Composable
-private fun ServerUrlEditorDialog(
-    initialUrl: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+private fun CurrentServerDialog(
+    serverUrl: String,
+    onDismiss: () -> Unit
 ) {
-    var serverUrl by remember { mutableStateOf(initialUrl) }
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("服务器设置") },
+        title = { Text("当前服务器") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -1118,7 +1178,9 @@ private fun ServerUrlEditorDialog(
                 )
                 OutlinedTextField(
                     value = serverUrl,
-                    onValueChange = { serverUrl = it },
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = false,
                     label = { Text("服务器地址") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1126,13 +1188,8 @@ private fun ServerUrlEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(serverUrl) }) {
-                Text("保存")
-            }
-        },
-        dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text("知道了")
             }
         }
     )

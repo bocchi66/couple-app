@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.er.forever.core.database.entity.CoupleEntity
 import com.er.forever.core.database.entity.UserEntity
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +22,13 @@ interface CoupleDao {
     fun observePartnerUser(): Flow<UserEntity?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertCouple(couple: CoupleEntity)
+    suspend fun insertCouple(couple: CoupleEntity)
+
+    @Transaction
+    suspend fun upsertCouple(couple: CoupleEntity) {
+        clearCouples()
+        insertCouple(couple)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertUsers(users: List<UserEntity>)
@@ -31,4 +38,7 @@ interface CoupleDao {
 
     @Query("DELETE FROM users")
     suspend fun clearUsers()
+
+    @Query("DELETE FROM users WHERE isSelf = 0")
+    suspend fun clearPartnerUser()
 }

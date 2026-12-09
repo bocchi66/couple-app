@@ -7,6 +7,7 @@
 ```bash
 cd server
 cp .env.example .env
+# 编辑 .env，按需要选择 STORAGE_PROVIDER=tencent|aliyun|qiniu 并填写对应密钥
 # 如需要，可先清理之前残留的 caddy 容器
 docker compose down --remove-orphans
 docker compose up -d --build

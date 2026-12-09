@@ -12,7 +12,7 @@ RUN apk add --no-cache \
 
 WORKDIR /pb
 
-RUN wget -q "https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_amd64.zip" -O /tmp/pb.zip \
+RUN wget -q "https://er-1253702245.cos.ap-beijing.myqcloud.com/pocketbase_0.40.6_linux_amd64.zip" -O /tmp/pb.zip \
     && unzip /tmp/pb.zip -d /pb \
     && rm -f /tmp/pb.zip \
     && chmod +x /pb/pocketbase

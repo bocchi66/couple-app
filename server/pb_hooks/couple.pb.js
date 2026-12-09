@@ -201,6 +201,83 @@ routerAdd("POST", "/api/couple/join", (e) => {
                 }
             }
 
+            const partnerId = targetCouple.getString("user_a");
+            let restoredCouple = null;
+            try {
+                const histList = txApp.findRecordsByFilter(
+                    "couples",
+                    "((user_a = {:ua} && user_b = {:ub}) || (user_a = {:ub} && user_b = {:ua})) && id != {:tid}",
+                    "",
+                    50,
+                    0,
+                    { ua: partnerId, ub: currentUser.id, tid: targetCouple.id }
+                );
+                if (histList && histList.length > 0) {
+                    const dataCollections = ["diaries", "pins", "anniversaries", "moods", "todos", "chore_logs"];
+                    let bestCouple = histList[0];
+                    let bestScore = -1;
+                    for (const cand of histList) {
+                        let score = 0;
+                        for (const colName of dataCollections) {
+                            try {
+                                const rows = txApp.findRecordsByFilter(
+                                    colName,
+                                    "couple = {:cid}",
+                                    "",
+                                    1,
+                                    0,
+                                    { cid: cand.id }
+                                );
+                                if (rows && rows.length > 0) {
+                                    score += 1;
+                                }
+                            } catch (_) {}
+                        }
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestCouple = cand;
+                        }
+                    }
+                    restoredCouple = bestCouple;
+                }
+            } catch (histErr) {
+                $app.logger().warn("POST /api/couple/join history lookup failed", "error", String(histErr));
+                restoredCouple = null;
+            }
+
+            const partner = txApp.findRecordById("users", partnerId);
+
+            if (restoredCouple) {
+                restoredCouple.set("invite_code", "");
+                restoredCouple.set("invite_expires", "");
+                if (startDateInput) {
+                    restoredCouple.set("start_date", startDateInput);
+                } else if (!restoredCouple.getString("start_date")) {
+                    restoredCouple.set("start_date", formatDateOnly(new Date()));
+                }
+                txApp.save(restoredCouple);
+
+                partner.set("couple", restoredCouple.id);
+                txApp.save(partner);
+                currentUser.set("couple", restoredCouple.id);
+                txApp.save(currentUser);
+
+                if (orphanCouple && orphanCouple.id !== restoredCouple.id && orphanCouple.id !== targetCouple.id) {
+                    txApp.delete(orphanCouple);
+                }
+                if (targetCouple.id !== restoredCouple.id) {
+                    txApp.delete(targetCouple);
+                }
+
+                resultPayload = {
+                    paired: true,
+                    restored: true,
+                    couple: serializeCouple(restoredCouple),
+                    partner: serializePartner(partner),
+                };
+                return;
+            }
+
             targetCouple.set("user_b", currentUser.id);
             targetCouple.set("invite_code", "");
             targetCouple.set("invite_expires", "");
@@ -218,9 +295,9 @@ routerAdd("POST", "/api/couple/join", (e) => {
                 txApp.delete(orphanCouple);
             }
 
-            const partner = txApp.findRecordById("users", targetCouple.getString("user_a"));
             resultPayload = {
                 paired: true,
+                restored: false,
                 couple: serializeCouple(targetCouple),
                 partner: serializePartner(partner),
             };
@@ -485,4 +562,69 @@ routerAdd("POST", "/api/couple/custom-tags", (e) => {
         $app.logger().error("POST /api/couple/custom-tags failed", "error", String(err));
         return e.internalServerError("保存自定义标签失败，请稍后重试", null);
     }
+}, $apis.requireAuth());
+
+// POST /api/couple/unbind
+// 软解绑伴侣：清空双方账号上的 couple 关联，保留原 couple 数据以便原伴侣重绑时自动恢复
+routerAdd("POST", "/api/couple/unbind", (e) => {
+    const auth = e.auth;
+    if (!auth) {
+        return e.unauthorizedError("请先登录", null);
+    }
+
+    const coupleId = auth.getString("couple");
+    if (!coupleId) {
+        return e.badRequestError("当前尚未绑定伴侣", null);
+    }
+
+    let partnerId = "";
+    let myName = auth.getString("nickname") || "对方";
+
+    try {
+        $app.runInTransaction((txApp) => {
+            const currentUser = txApp.findRecordById("users", auth.id);
+            myName = currentUser.getString("nickname") || myName;
+            const coupleRecord = txApp.findRecordById("couples", coupleId);
+            const userA = coupleRecord.getString("user_a");
+            const userB = coupleRecord.getString("user_b");
+            partnerId = userA === auth.id ? userB : userA;
+
+            coupleRecord.set("invite_code", "");
+            coupleRecord.set("invite_expires", "");
+            txApp.save(coupleRecord);
+
+            currentUser.set("couple", "");
+            txApp.save(currentUser);
+
+            if (partnerId) {
+                try {
+                    const partnerUser = txApp.findRecordById("users", partnerId);
+                    if (partnerUser.getString("couple") === coupleId) {
+                        partnerUser.set("couple", "");
+                        txApp.save(partnerUser);
+                    }
+                } catch (_) {}
+            }
+        });
+    } catch (err) {
+        $app.logger().error("POST /api/couple/unbind failed", "error", String(err));
+        return e.internalServerError("解除绑定失败，请稍后重试", null);
+    }
+
+    if (partnerId) {
+        try {
+            const jpush = require(__hooks + "/jpush_helper.js");
+            jpush.sendToUser(
+                $app,
+                partnerId,
+                "伴侣绑定状态变更",
+                `${myName} 已解除伴侣绑定，重新绑定可恢复历史回忆`,
+                { tab: "profile" }
+            );
+        } catch (pushErr) {
+            $app.logger().warn("POST /api/couple/unbind push failed", "error", String(pushErr));
+        }
+    }
+
+    return e.json(200, { ok: true });
 }, $apis.requireAuth());

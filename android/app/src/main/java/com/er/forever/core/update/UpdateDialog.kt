@@ -1,8 +1,14 @@
 package com.er.forever.core.update
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -17,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.er.forever.core.network.dto.AppVersionDto
 import kotlinx.coroutines.launch
@@ -27,6 +34,7 @@ fun UpdateDialog(
     updateManager: UpdateManager,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -41,11 +49,18 @@ fun UpdateDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = version.changelog.ifBlank { "包含体验优化与问题修复，建议更新。" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = version.changelog.ifBlank { "包含体验优化与问题修复，建议更新。" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (isDownloading) {
                     LinearProgressIndicator(
                         progress = { progress },
@@ -91,9 +106,22 @@ fun UpdateDialog(
             }
         },
         dismissButton = {
-            if (!version.force && !isDownloading) {
-                TextButton(onClick = onDismiss) {
-                    Text("稍后再说")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://er.mygo.icu"))
+                            )
+                        }
+                    }
+                ) {
+                    Text("手动下载")
+                }
+                if (!version.force && !isDownloading) {
+                    TextButton(onClick = onDismiss) {
+                        Text("稍后再说")
+                    }
                 }
             }
         }

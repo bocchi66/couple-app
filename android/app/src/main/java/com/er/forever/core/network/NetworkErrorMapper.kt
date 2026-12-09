@@ -29,7 +29,13 @@ object NetworkErrorMapper {
         if (!parsedMessage.isNullOrBlank()) {
             return when {
                 parsedMessage.contains("Failed to authenticate", ignoreCase = true) -> "邮箱或密码不正确"
-                parsedMessage.contains("Failed to create record", ignoreCase = true) -> "注册失败，该邮箱可能已被使用"
+                parsedMessage.contains("Failed to create record", ignoreCase = true) -> {
+                    if (rawBody?.contains("\"email\"", ignoreCase = true) == true) {
+                        "该邮箱已被注册或格式有误"
+                    } else {
+                        "提交失败，请检查内容或伴侣绑定状态"
+                    }
+                }
                 else -> parsedMessage
             }
         }

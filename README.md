@@ -138,7 +138,11 @@ couple-app/
    ```
    编辑 `.env`，填入以下配置：
    - `DOMAIN`：你的已备案域名（如 `api.yourdomain.com`）
-   - `COS_SECRET_ID` / `COS_SECRET_KEY` / `COS_BUCKET` / `COS_REGION` / `COS_CDN_DOMAIN`：腾讯云 COS 存储桶与 CDN 域名（用于图片上传，桶权限建议设为公共读 + 关闭目录列举）
+   - `STORAGE_PROVIDER`：对象存储服务商，支持 `tencent`（腾讯云 COS，默认）、`aliyun`（阿里云 OSS）、`qiniu`（七牛云 Kodo）
+     - 腾讯云 COS：`COS_SECRET_ID` / `COS_SECRET_KEY` / `COS_BUCKET` / `COS_REGION` / `COS_CDN_DOMAIN`
+     - 阿里云 OSS：`OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` / `OSS_ENDPOINT` / `OSS_CDN_DOMAIN`
+     - 七牛云 Kodo：`QINIU_ACCESS_KEY` / `QINIU_SECRET_KEY` / `QINIU_BUCKET` / `QINIU_REGION` / `QINIU_PUBLIC_DOMAIN`（及可选 `QINIU_S3_ENDPOINT`）
+     - 桶权限建议设为公共读（或绑定公网加速域名）+ 关闭目录列举
    - `JPUSH_APP_KEY` / `JPUSH_MASTER_SECRET`：极光推送应用凭证
 
 2. **启动容器**
