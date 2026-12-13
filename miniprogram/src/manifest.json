@@ -1,0 +1,30 @@
+{
+  "name": "我们俩",
+  "appid": "__UNI__ERCOUPLE",
+  "description": "我们俩 · 双人私人备忘与生活记录",
+  "versionName": "1.1.0",
+  "versionCode": "110",
+  "transformPx": false,
+  "vueVersion": "3",
+  "mp-weixin": {
+    "appid": "wxe50642bd7c5cd6f5",
+    "setting": {
+      "urlCheck": false,
+      "es6": false,
+      "postcss": true,
+      "minified": false,
+      "ignoreDevUnusedFiles": false,
+      "ignoreUploadUnusedFiles": false
+    },
+    "usingComponents": true,
+    "lazyCodeLoading": "requiredComponents",
+    "requiredPrivateInfos": [
+      "getLocation"
+    ],
+    "permission": {
+      "scope.userLocation": {
+        "desc": "用于记录双人足迹与展示彼此实时位置"
+      }
+    }
+  }
+}

@@ -11,7 +11,10 @@ routerAdd("POST", "/api/auth/send-code", (e) => {
             return e.unauthorizedError("请先登录", null);
         }
         targetEmail = e.auth.getString("email").trim().toLowerCase();
-    } else if (purpose === "register") {
+    } else if (purpose === "register" || purpose === "bind_email") {
+        if (purpose === "bind_email" && !e.auth) {
+            return e.unauthorizedError("请先登录", null);
+        }
         targetEmail = String(body.email || "").trim().toLowerCase();
         if (!targetEmail || targetEmail.indexOf("@") === -1) {
             return e.badRequestError("请输入有效的邮箱地址", null);
@@ -60,7 +63,11 @@ routerAdd("POST", "/api/auth/send-code", (e) => {
         record.set("used", false);
         $app.save(record);
 
-        const subject = purpose === "register" ? "「贰」注册邮箱验证码" : "「贰」修改密码验证码";
+        const subject = purpose === "register"
+            ? "「贰」注册邮箱验证码"
+            : purpose === "bind_email"
+                ? "「我们俩」绑定邮箱验证码"
+                : "「贰」修改密码验证码";
         const msg = new MailerMessage({
             from: {
                 address: $app.settings().meta.senderAddress,

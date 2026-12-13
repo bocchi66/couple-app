@@ -23,3 +23,9 @@ server/caddy_config/
 # OS
 .DS_Store
 Thumbs.db
+
+# MiniProgram (uni-app)
+miniprogram/node_modules/
+miniprogram/dist/
+miniprogram/.env.local
+miniprogram/.env.*.local

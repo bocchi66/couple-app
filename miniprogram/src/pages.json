@@ -1,0 +1,106 @@
+{
+  "easycom": {
+    "autoscan": true,
+    "custom": {
+      "^wd-(.*)": "wot-design-uni/components/wd-$1/wd-$1.vue"
+    }
+  },
+  "pages": [
+    {
+      "path": "pages/home/index",
+      "style": {
+        "navigationBarTitleText": "我们俩",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/diary/index",
+      "style": {
+        "navigationBarTitleText": "日记",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/map/index",
+      "style": {
+        "navigationBarTitleText": "足迹地图"
+      }
+    },
+    {
+      "path": "pages/house/index",
+      "style": {
+        "navigationBarTitleText": "家"
+      }
+    },
+    {
+      "path": "pages/profile/index",
+      "style": {
+        "navigationBarTitleText": "我的"
+      }
+    },
+    {
+      "path": "pages/login/index",
+      "style": {
+        "navigationBarTitleText": "登录"
+      }
+    },
+    {
+      "path": "pages/pairing/index",
+      "style": {
+        "navigationBarTitleText": "伴侣配对"
+      }
+    },
+    {
+      "path": "pages/personalize/index",
+      "style": {
+        "navigationBarTitleText": "个性化装扮"
+      }
+    },
+    {
+      "path": "pages/diary-edit/index",
+      "style": {
+        "navigationBarTitleText": "写日记"
+      }
+    },
+    {
+      "path": "pages/album/index",
+      "style": {
+        "navigationBarTitleText": "我们的相册"
+      }
+    }
+  ],
+  "tabBar": {
+    "color": "#8C7477",
+    "selectedColor": "#B5666E",
+    "backgroundColor": "#FFF8F6",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/diary/index",
+        "text": "日记"
+      },
+      {
+        "pagePath": "pages/map/index",
+        "text": "地图"
+      },
+      {
+        "pagePath": "pages/house/index",
+        "text": "家"
+      },
+      {
+        "pagePath": "pages/profile/index",
+        "text": "我的"
+      }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "我们俩",
+    "navigationBarBackgroundColor": "#FFF8F6",
+    "backgroundColor": "#FFF8F6"
+  }
+}

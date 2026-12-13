@@ -373,6 +373,56 @@
             text-wrap: pretty;
         }
 
+        .link-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .link-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 14px;
+            border-radius: 14px;
+            background: var(--surface-soft);
+            border: 1px solid var(--border);
+            text-decoration: none;
+            color: var(--text);
+            transition: opacity 0.15s ease;
+        }
+
+        .link-row:active {
+            opacity: 0.78;
+        }
+
+        .link-row-meta {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .link-row-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .link-row-sub {
+            font-size: 12px;
+            color: var(--muted);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .link-row-arrow {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--accent);
+            white-space: nowrap;
+        }
+
         /* 微信引导遮罩 */
         .wx-overlay {
             position: fixed;
@@ -505,7 +555,31 @@
                     </svg>
                     <span id="downloadBtnText">加载版本信息中...</span>
                 </a>
+                <div style="display: flex; gap: 10px;">
+                    <a class="btn-secondary" href="https://pan.baidu.com/s/1QSd1mohTi6lYJxgi94etNQ?pwd=2333" target="_blank" rel="noopener noreferrer" style="flex: 1; text-decoration: none;">百度网盘下载</a>
+                    <a class="btn-secondary" href="https://pan.quark.cn/s/7a4ab00294f4?pwd=5NjA" target="_blank" rel="noopener noreferrer" style="flex: 1; text-decoration: none;">夸克网盘下载</a>
+                </div>
                 <button class="btn-secondary" id="copyBtn" type="button" style="display: none;">复制 APK 下载链接</button>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2 class="section-title">相关链接</h2>
+            <div class="link-list">
+                <a class="link-row" href="https://github.com/bocchi66/couple-app" target="_blank" rel="noopener noreferrer">
+                    <div class="link-row-meta">
+                        <div class="link-row-title">GitHub 开源地址</div>
+                        <div class="link-row-sub">https://github.com/bocchi66/couple-app</div>
+                    </div>
+                    <span class="link-row-arrow">前往 ↗</span>
+                </a>
+                <a class="link-row" href="https://www.xiaoheihe.cn/app/bbs/link/198940505" target="_blank" rel="noopener noreferrer">
+                    <div class="link-row-meta">
+                        <div class="link-row-title">服务端部署教程</div>
+                        <div class="link-row-sub">https://www.xiaoheihe.cn/app/bbs/link/198940505</div>
+                    </div>
+                    <span class="link-row-arrow">查看 ↗</span>
+                </a>
             </div>
         </section>
 
@@ -530,8 +604,7 @@
         </section>
 
         <p class="footer-tip">
-            仅限 Android 客户端 · 安装时若系统提示「未知来源应用」，允许安装即可直接覆盖升级。<br />
-            <a href="https://github.com/bocchi66/couple-app" target="_blank" rel="noopener" style="color: var(--accent); text-decoration: none;">GitHub 开源项目 · bocchi66/couple-app</a>
+            仅限 Android 客户端 · 安装时若系统提示「未知来源应用」，允许安装即可直接覆盖升级。
         </p>
     </main>
 
@@ -775,7 +848,7 @@
                     if (latestApkUrl) {
                         downloadBtn.classList.remove("disabled");
                         downloadBtn.href = latestApkUrl;
-                        downloadBtnText.textContent = isWeChat ? "点击查看下载方式" : `下载 Android 版 (v${vName})`;
+                        downloadBtnText.textContent = isWeChat ? "点击查看下载方式（GitHub下载源）" : `下载 Android 版 (v${vName}) · GitHub下载源`;
                         copyBtn.style.display = "flex";
 
                         downloadBtn.onclick = (e) => {

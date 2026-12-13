@@ -350,7 +350,26 @@ onRecordAfterCreateSuccess((e) => {
         const assignee = r.getString("assignee");
         if (!assignee) return;
         const jpush = require(__hooks + "/jpush_helper.js");
-        jpush.sendToUser($app, assignee, "收到新待办提醒", r.getString("title") || "有一项新待办需要完成", "house");
+        const title = r.getString("title") || "有一项新待办需要完成";
+        jpush.sendToUser($app, assignee, "收到新待办提醒", title, "house");
+
+        try {
+            const wx = require(__hooks + "/wechat_helper.js");
+            const now = new Date();
+            const fmtDateTime = (d) =>
+                `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+            const dueRaw = String(r.getString("due") || "").trim();
+            const dueTime = dueRaw.length >= 10 ? `${dueRaw.slice(0, 10)} 23:59` : fmtDateTime(now);
+            const partnerId = jpush.getPartnerId($app, r.getString("couple"), assignee);
+            const actorName = partnerId ? jpush.getUserName($app, partnerId) : "TA";
+            wx.sendTodoSubscribeMessage($app, assignee, {
+                title: title,
+                itemTime: fmtDateTime(now),
+                dueTime: dueTime,
+                userName: actorName,
+                description: "收到新的待办事项提醒",
+            });
+        } catch (_) {}
     } catch (_) {}
 }, "todos");
 
@@ -469,12 +488,28 @@ cronAdd("er_anniversary_remind", "0 9 * * *", () => {
             if (!prefix) continue;
 
             const title = a.getString("title") || "纪念日";
+            const isToday = md === todayMd;
+            const targetDate = isToday ? now : tomorrow;
+            const dateStr = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}-${String(targetDate.getDate()).padStart(2, "0")}`;
             try {
                 const couple = $app.findRecordById("couples", a.getString("couple"));
                 const userA = couple.getString("user_a");
                 const userB = couple.getString("user_b");
                 if (userA) jpush.sendToUser($app, userA, "纪念日提醒 💝", `${prefix}「${title}」，别忘了准备小惊喜哦`, "home");
                 if (userB) jpush.sendToUser($app, userB, "纪念日提醒 💝", `${prefix}「${title}」，别忘了准备小惊喜哦`, "home");
+
+                try {
+                    const wx = require(__hooks + "/wechat_helper.js");
+                    const wxPayload = {
+                        name: title,
+                        date: dateStr,
+                        tip: `${prefix}「${title}」，别忘了准备小惊喜哦`,
+                        countdown: isToday ? "就是今天" : "还有 1 天",
+                        lunar: "公历纪念日",
+                    };
+                    if (userA) wx.sendAnniversarySubscribeMessage($app, userA, wxPayload);
+                    if (userB) wx.sendAnniversarySubscribeMessage($app, userB, wxPayload);
+                } catch (_) {}
             } catch (_) {}
         }
     } catch (_) {}

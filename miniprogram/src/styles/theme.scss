@@ -1,0 +1,32 @@
+page {
+  --er-primary: #E8A0A8;
+  --er-primary-dark: #B5666E;
+  --er-bg: #FFF8F6;
+  --er-surface: #FFFFFF;
+  --er-text: #3D2C2E;
+  --er-text-muted: #8C7477;
+  --er-border: #F2E2E4;
+  --er-pill-bg: rgba(232, 160, 168, 0.16);
+
+  /* 覆盖 wot-design-uni 主题色 */
+  --wot-color-theme: #B5666E;
+
+  background-color: var(--er-bg);
+  color: var(--er-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+}
+
+.er-page {
+  min-height: 100vh;
+  padding: 36rpx;
+  box-sizing: border-box;
+  background-color: var(--er-bg);
+  color: var(--er-text);
+}
+
+.er-card {
+  background-color: var(--er-surface);
+  border-radius: 36rpx;
+  padding: 36rpx;
+  border: 1rpx solid var(--er-border);
+}
