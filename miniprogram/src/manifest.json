@@ -7,7 +7,7 @@
   "transformPx": false,
   "vueVersion": "3",
   "mp-weixin": {
-    "appid": "wxe50642bd7c5cd6f5",
+    "appid": "",
     "setting": {
       "urlCheck": false,
       "es6": false,
