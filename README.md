@@ -268,12 +268,13 @@ Windows PowerShell 可使用 `.\gradlew.bat :app:assembleDebug :app:assembleRele
 - 微信开发者工具、已注册微信小程序账号
 
 #### 1. 配置服务端地址与 AppID
-1. 在 `miniprogram/` 目录下创建 `.env.production.local`（已被 `.gitignore` 忽略），填入你的 PocketBase HTTPS 域名：
+1. 在 `miniprogram/` 目录下创建 `.env.production.local`（已被 `.gitignore` 忽略），填入你的 PocketBase HTTPS 域名与微信小程序 AppID：
    ```env
    VITE_API_BASE_URL=https://api.yourdomain.com
+   VITE_WX_APP_ID=你的微信小程序AppID
    ```
-   （本地开发默认读取 [miniprogram/.env.development](miniprogram/.env.development) 中的 `http://127.0.0.1:8090`，也可按需创建 `.env.development.local` 覆盖。）
-2. 打开 [miniprogram/src/manifest.json](miniprogram/src/manifest.json)，将 `mp-weixin.appid` 修改为你自己的微信小程序 AppID。
+   - 也可将 `VITE_WX_APP_ID` 放在 `miniprogram/.env.local` 中，开发与正式构建都会自动读取并注入到生成目录的 `project.config.json`，无需修改仓库中的 [miniprogram/src/manifest.json](miniprogram/src/manifest.json)。
+   - 本地开发默认读取 [miniprogram/.env.development](miniprogram/.env.development) 中的 `http://127.0.0.1:8090`，也可按需创建 `.env.development.local` 覆盖。
 
 #### 2. 安装依赖与编译构建
 ```bash
