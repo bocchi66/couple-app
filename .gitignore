@@ -29,3 +29,4 @@ miniprogram/node_modules/
 miniprogram/dist/
 miniprogram/.env.local
 miniprogram/.env.*.local
+miniprogram/project.private.config.json
