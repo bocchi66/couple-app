@@ -30,7 +30,8 @@ data class DiaryCommentUi(
     val id: String,
     val authorName: String,
     val isMine: Boolean,
-    val content: String
+    val content: String,
+    val images: List<String> = emptyList()
 )
 
 data class DiaryReactionUi(
@@ -57,6 +58,7 @@ data class DiaryFeedItem(
     val images: List<String>,
     val isPrivate: Boolean,
     val diaryDate: String,
+    val created: String = "",
     val pinId: String = "",
     val pinName: String? = null,
     val pinCity: String? = null,
@@ -74,7 +76,8 @@ data class AlbumPhotoItem(
     val date: String,
     val caption: String,
     val sourceType: AlbumPhotoSource = AlbumPhotoSource.DIARY,
-    val sourceLabel: String = "日记照片"
+    val sourceLabel: String = "日记照片",
+    val sourceId: String = ""
 )
 
 data class AlbumMonthGroup(
@@ -171,7 +174,8 @@ class DiaryViewModel @Inject constructor(
                     id = c.id,
                     authorName = if (cMine) lookup.selfName else lookup.partnerName,
                     isMine = cMine,
-                    content = c.content
+                    content = c.content,
+                    images = diaryRepository.decodeImages(c.imagesJson)
                 )
             }
 
@@ -199,6 +203,7 @@ class DiaryViewModel @Inject constructor(
                 images = diaryRepository.decodeImages(entity.imagesJson),
                 isPrivate = entity.visibility == "private",
                 diaryDate = entity.diaryDate,
+                created = entity.created,
                 pinId = entity.pin,
                 pinName = linkedPin?.name,
                 pinCity = linkedPin?.city,
@@ -214,7 +219,8 @@ class DiaryViewModel @Inject constructor(
                     date = item.diaryDate,
                     caption = item.content,
                     sourceType = AlbumPhotoSource.DIARY,
-                    sourceLabel = if (item.mood.isNotBlank()) "日记 · ${item.mood}" else "日记照片"
+                    sourceLabel = if (item.mood.isNotBlank()) "日记 · ${item.mood}" else "日记照片",
+                    sourceId = item.id
                 )
             }
         }
@@ -228,7 +234,8 @@ class DiaryViewModel @Inject constructor(
                     date = pinDate,
                     caption = pin.review.ifBlank { placeTitle },
                     sourceType = AlbumPhotoSource.PIN,
-                    sourceLabel = "足迹 · $placeTitle"
+                    sourceLabel = "足迹 · $placeTitle",
+                    sourceId = pin.id
                 )
             }
         }
@@ -480,10 +487,15 @@ class DiaryViewModel @Inject constructor(
         }
     }
 
-    fun addComment(diaryId: String, content: String, onDone: () -> Unit) {
-        if (content.isBlank()) return
+    fun addComment(
+        diaryId: String,
+        content: String,
+        imageUris: List<Uri> = emptyList(),
+        onDone: () -> Unit
+    ) {
+        if (content.isBlank() && imageUris.isEmpty()) return
         viewModelScope.launch {
-            diaryRepository.addComment(diaryId, content)
+            diaryRepository.addComment(diaryId, content, imageUris)
                 .onSuccess { onDone() }
                 .onFailure { throwable ->
                     controlState.update {

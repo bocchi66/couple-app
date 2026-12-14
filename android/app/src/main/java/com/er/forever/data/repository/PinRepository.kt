@@ -13,6 +13,7 @@ import com.er.forever.core.network.dto.SavePinRequest
 import com.er.forever.core.network.dto.UploadSignRequest
 import com.er.forever.core.network.dto.UserLocationDto
 import com.er.forever.core.util.ImageUploadUtils
+import com.er.forever.core.util.MotionPhotoUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -134,19 +135,38 @@ class PinRepository @Inject constructor(
         val allImages = existingImages.toMutableList()
         newImageUris.forEachIndexed { index, uri ->
             onProgress("正在上传第 ${index + 1}/${newImageUris.size} 张合照...")
-            val bytes = withContext(Dispatchers.IO) {
-                ImageUploadUtils.compressDiaryImageToJpeg(context, uri)
+            val prepared = withContext(Dispatchers.IO) {
+                ImageUploadUtils.prepareMediaForUpload(context, uri)
             }
             val sign = api.signUpload(UploadSignRequest(ext = "jpg"))
             withContext(Dispatchers.IO) {
                 ImageUploadUtils.uploadBytesToPresignedUrl(
                     plainClient = plainOkHttpClient,
                     uploadUrl = sign.uploadUrl,
-                    bytes = bytes,
+                    bytes = prepared.coverBytes,
                     contentType = sign.contentType
                 )
             }
-            allImages.add(sign.publicUrl)
+            var finalUrl = sign.publicUrl
+            val liveBytes = prepared.liveVideoBytes
+            if (liveBytes != null) {
+                val liveUrl = runCatching {
+                    val videoSign = api.signUpload(UploadSignRequest(ext = "mp4"))
+                    withContext(Dispatchers.IO) {
+                        ImageUploadUtils.uploadBytesToPresignedUrl(
+                            plainClient = plainOkHttpClient,
+                            uploadUrl = videoSign.uploadUrl,
+                            bytes = liveBytes,
+                            contentType = videoSign.contentType
+                        )
+                    }
+                    MotionPhotoUtils.buildLiveImageUrl(sign.publicUrl, videoSign.publicUrl)
+                }.getOrNull()
+                if (!liveUrl.isNullOrBlank()) {
+                    finalUrl = liveUrl
+                }
+            }
+            allImages.add(finalUrl)
         }
 
         onProgress("正在保存足迹...")

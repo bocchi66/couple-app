@@ -28,6 +28,12 @@ const uploadingAvatar = ref(false)
 const unbinding = ref(false)
 
 const myAvatarUrl = computed(() => resolveAvatarUrl(authStore.user))
+const botAvatarUrl = computed(() => resolveAvatarUrl(authStore.partner))
+
+const showBotModal = ref(false)
+const editBotNickname = ref('')
+const savingBot = ref(false)
+const uploadingBotAvatar = ref(false)
 
 function handleUploadAvatar() {
   if (uploadingAvatar.value) return
@@ -144,9 +150,12 @@ async function onCoupleStartDateChange(e: unknown) {
 
 function confirmUnbind() {
   if (unbinding.value) return
+  const botTip = authStore.isBotPartner
+    ? '\n\n提示：当前绑定的是人机伴侣，如需后续恢复绑定该人机及历史数据，请先在「我的 → 人机伴侣资料」中复制并保存好人机邮箱地址。'
+    : ''
   uni.showModal({
     title: '确认解除伴侣绑定？',
-    content: '解绑后会退出双人空间，但历史日记、足迹与纪念日数据会保留。原伴侣重新配对时将自动恢复全部回忆。',
+    content: `解绑后会退出双人空间，但历史日记、足迹与纪念日数据会保留。原伴侣重新配对时将自动恢复全部回忆。${botTip}`,
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
@@ -161,6 +170,65 @@ function confirmUnbind() {
       }
     },
   })
+}
+
+function openBotModal() {
+  editBotNickname.value = authStore.partner?.nickname || ''
+  showBotModal.value = true
+}
+
+function handleUploadBotAvatar() {
+  if (uploadingBotAvatar.value) return
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    success: async (res) => {
+      const filePath = res.tempFilePaths?.[0]
+      if (!filePath) return
+      uploadingBotAvatar.value = true
+      try {
+        const uploaded = await uploadImage(filePath)
+        await authStore.updateBotProfile({ avatar_key: uploaded.publicUrl })
+        uni.showToast({ title: '人机头像已更新', icon: 'success' })
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '上传人机头像失败'
+        uni.showToast({ title: message, icon: 'none' })
+      } finally {
+        uploadingBotAvatar.value = false
+      }
+    },
+  })
+}
+
+function copyBotEmail() {
+  const email = authStore.partner?.email
+  if (!email) return
+  uni.setClipboardData({
+    data: email,
+    success: () => {
+      uni.showToast({ title: '已复制人机邮箱，请妥善保存用于恢复绑定', icon: 'none', duration: 2400 })
+    },
+  })
+}
+
+async function handleSaveBotProfile() {
+  if (savingBot.value) return
+  const nickname = editBotNickname.value.trim()
+  if (!nickname) {
+    uni.showToast({ title: '人机昵称不能为空', icon: 'none' })
+    return
+  }
+  savingBot.value = true
+  try {
+    await authStore.updateBotProfile({ nickname })
+    showBotModal.value = false
+    uni.showToast({ title: '人机资料已更新', icon: 'success' })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '更新人机资料失败'
+    uni.showToast({ title: message, icon: 'none' })
+  } finally {
+    savingBot.value = false
+  }
 }
 
 function goPairing() {
@@ -370,6 +438,26 @@ function copyGithubUrl() {
       <view class="profile-edit-btn" @click="openEditProfile">
         <text class="profile-edit-icon">✎</text>
       </view>
+    </view>
+
+    <!-- 1.5 人机伴侣资料卡（仅在绑定人机时展示） -->
+    <view
+      v-if="authStore.isPaired && authStore.isBotPartner"
+      class="er-card bot-hero-card"
+      @click="openBotModal"
+    >
+      <view class="bot-avatar">
+        <image v-if="botAvatarUrl" class="profile-avatar-img" :src="botAvatarUrl" mode="aspectFill" />
+        <text v-else class="bot-avatar-char">{{ (authStore.partner?.nickname || '机').slice(0, 1) }}</text>
+      </view>
+      <view class="profile-meta">
+        <view class="bot-name-row">
+          <text class="bot-nickname">{{ authStore.partner?.nickname || '小机器人' }}</text>
+          <text class="bot-badge">人机伴侣</text>
+        </view>
+        <text class="profile-sub">点击修改头像与昵称 · 查看恢复凭据</text>
+      </view>
+      <text class="profile-edit-icon">✎</text>
     </view>
 
     <!-- 2. 我们的相册 -->
@@ -588,6 +676,38 @@ function copyGithubUrl() {
           4. 所有内容仅你与已绑定伴侣可见（私密日记仅本人可见）。
         </text>
         <wd-button type="primary" block @click="showPrivacyModal = false">我知道了</wd-button>
+      </view>
+    </wd-popup>
+
+    <!-- 修改人机伴侣资料弹窗 -->
+    <wd-popup
+      v-model="showBotModal"
+      position="center"
+      custom-style="width: 640rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
+    >
+      <view class="edit-modal" :style="themeStore.themeStyleVars">
+        <text class="card-title">修改人机伴侣资料</text>
+        <view class="bot-modal-avatar-wrap">
+          <view class="profile-avatar" @click="handleUploadBotAvatar">
+            <image v-if="botAvatarUrl" class="profile-avatar-img" :src="botAvatarUrl" mode="aspectFill" />
+            <text v-else class="profile-avatar-char">{{ (authStore.partner?.nickname || '机').slice(0, 1) }}</text>
+            <view class="avatar-cam-badge">
+              <text class="avatar-cam-text">{{ uploadingBotAvatar ? '…' : '📷' }}</text>
+            </view>
+          </view>
+          <text class="entry-sub">点击头像可上传/更换人机头像</text>
+        </view>
+        <input v-model="editBotNickname" class="er-input" type="text" maxlength="40" placeholder="请输入人机昵称" />
+        <view v-if="authStore.partner?.email" class="bot-email-box" @click="copyBotEmail">
+          <view class="bot-email-head">
+            <text class="bot-email-label">人机邮箱（恢复绑定凭据 · 不可修改）</text>
+            <text class="bot-email-copy">点击复制</text>
+          </view>
+          <text class="bot-email-val">{{ authStore.partner.email }}</text>
+        </view>
+        <wd-button type="primary" block :loading="savingBot || uploadingBotAvatar" @click="handleSaveBotProfile">
+          保存修改
+        </wd-button>
       </view>
     </wd-popup>
   </view>
@@ -901,5 +1021,91 @@ function copyGithubUrl() {
   font-size: 25rpx;
   line-height: 1.65;
   color: var(--er-text);
+}
+
+.bot-hero-card {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  padding: 26rpx 32rpx;
+}
+
+.bot-avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 999rpx;
+  background-color: var(--er-pill-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.bot-avatar-char {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--er-primary-dark);
+}
+
+.bot-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.bot-nickname {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--er-text);
+}
+
+.bot-badge {
+  font-size: 20rpx;
+  color: var(--er-primary-dark);
+  background-color: var(--er-pill-bg);
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+}
+
+.bot-modal-avatar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.bot-email-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 20rpx;
+  background-color: var(--er-bg);
+  border: 1rpx solid var(--er-border);
+}
+
+.bot-email-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.bot-email-label {
+  font-size: 22rpx;
+  color: var(--er-text-muted);
+}
+
+.bot-email-copy {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--er-primary-dark);
+}
+
+.bot-email-val {
+  font-size: 24rpx;
+  color: var(--er-text);
+  word-break: break-all;
 }
 </style>

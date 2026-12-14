@@ -13,6 +13,7 @@ data class CoupleEntity(
     val inviteExpires: String,
     val paired: Boolean,
     val homeTitle: String = "",
+    val isBotPartner: Boolean = false,
     val customMoodsJson: String = "",
     val diaryMoodTagsJson: String = "",
     val diaryWeatherTagsJson: String = ""

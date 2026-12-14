@@ -129,4 +129,29 @@ class PairingViewModel @Inject constructor(
                 }
         }
     }
+
+    fun pairWithBot(nickname: String = "", botEmail: String = "", onPaired: () -> Unit) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+            authRepository.pairBot(
+                nickname = nickname,
+                botEmail = botEmail,
+                startDate = _uiState.value.startDateInput
+            )
+                .onSuccess { me ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    if (me.paired) {
+                        onPaired()
+                    }
+                }
+                .onFailure { throwable ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
 }

@@ -79,6 +79,7 @@ fun MainScreen(
     val isMapTab = currentDestination?.hierarchy?.any { it.route == MainTab.MAP.route } == true
     var hasVisitedMap by rememberSaveable { mutableStateOf(false) }
     var focusedPinId by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusedDiaryId by rememberSaveable { mutableStateOf<String?>(null) }
     var showBindPrompt by remember { mutableStateOf(false) }
     LaunchedEffect(isMapTab) {
         if (isMapTab) {
@@ -220,14 +221,19 @@ fun MainScreen(
                     popExitTransition = { ExitTransition.None }
                 ) {
                     composable(MainTab.HOME.route) {
-                        HomeScreen(onNavigateTab = ::navigateToTab)
+                        HomeScreen(
+                            onNavigateTab = ::navigateToTab,
+                            suppressAnnouncementPopup = pendingUpdate != null
+                        )
                     }
                     composable(MainTab.DIARY.route) {
                         DiaryScreen(
                             onOpenPinOnMap = { pinId ->
                                 focusedPinId = pinId
                                 navigateToTab(MainTab.MAP.route)
-                            }
+                            },
+                            focusDiaryId = focusedDiaryId,
+                            onFocusDiaryConsumed = { focusedDiaryId = null }
                         )
                     }
                     composable(MainTab.MAP.route) { Box(modifier = Modifier.fillMaxSize()) }
@@ -236,6 +242,14 @@ fun MainScreen(
                         ProfileScreen(
                             isPaired = isPaired,
                             onGoToPairing = onGoToPairing,
+                            onOpenDiary = { diaryId ->
+                                focusedDiaryId = diaryId
+                                navigateToTab(MainTab.DIARY.route)
+                            },
+                            onOpenPinOnMap = { pinId ->
+                                focusedPinId = pinId
+                                navigateToTab(MainTab.MAP.route)
+                            },
                             onLogout = onLogout
                         )
                     }

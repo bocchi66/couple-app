@@ -60,6 +60,9 @@ data class ProfileUiState(
     val selfBirthday: String = "",
     val selfBirthdayLunar: Boolean = false,
     val partnerNickname: String = "",
+    val partnerEmail: String = "",
+    val partnerAvatarUrl: String? = null,
+    val isBotPartner: Boolean = false,
     val homeTitle: String = "我们俩",
     val baseUrl: String = "",
     val themePalette: ErThemePalette = ErThemePalette.ROSE,
@@ -138,6 +141,14 @@ class ProfileViewModel @Inject constructor(
             selfBirthday = selfUser?.birthday.orEmpty(),
             selfBirthdayLunar = selfUser?.birthdayLunar ?: false,
             partnerNickname = partnerUser?.nickname.orEmpty(),
+            partnerEmail = partnerUser?.email.orEmpty(),
+            partnerAvatarUrl = AvatarUtils.buildAvatarUrl(
+                baseUrl = session.baseUrl,
+                userId = partnerUser?.id.orEmpty(),
+                avatar = partnerUser?.avatar.orEmpty(),
+                avatarKey = partnerUser?.avatarKey.orEmpty()
+            ),
+            isBotPartner = couple?.isBotPartner == true || partnerUser?.isBot == true,
             homeTitle = couple?.homeTitle?.ifBlank { "我们俩" } ?: "我们俩",
             baseUrl = session.baseUrl,
             themePalette = ErThemePalette.fromKey(session.themePalette),
@@ -191,6 +202,24 @@ class ProfileViewModel @Inject constructor(
                     controlState.update {
                         it.copy(
                             isUploadingAvatar = false,
+                            errorMessage = NetworkErrorMapper.toMessage(throwable)
+                        )
+                    }
+                }
+        }
+    }
+
+    fun updateBotPartner(nickname: String, avatarUri: Uri?) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, message = null, errorMessage = null) }
+            authRepository.updateBotPartner(nickname = nickname, avatarUri = avatarUri)
+                .onSuccess {
+                    controlState.update { it.copy(isSaving = false, message = "人机伴侣资料已更新") }
+                }
+                .onFailure { throwable ->
+                    controlState.update {
+                        it.copy(
+                            isSaving = false,
                             errorMessage = NetworkErrorMapper.toMessage(throwable)
                         )
                     }

@@ -44,6 +44,7 @@ const editingPin = ref<PinRecord | null>(null)
 
 const showPinDetail = ref(false)
 const activePin = ref<PinRecord | null>(null)
+const showCitySheet = ref(false)
 
 const filteredPins = computed(() => {
   if (categoryFilter.value === 'all') return pins.value
@@ -57,6 +58,20 @@ const litCitiesCount = computed(() => {
     if (c) set.add(c)
   }
   return set.size
+})
+
+const cityPinGroups = computed(() => {
+  const map = new Map<string, PinRecord[]>()
+  for (const p of pins.value) {
+    const cityName = (p.city || '').trim() || '其他地点'
+    const list = map.get(cityName) || []
+    list.push(p)
+    map.set(cityName, list)
+  }
+  return Array.from(map.entries()).map(([city, list]) => ({
+    city,
+    pins: list,
+  }))
 })
 
 const myLocation = computed(
@@ -391,6 +406,15 @@ function handleEditPin(pin: PinRecord) {
 function handlePinDeleted(pinId: string) {
   pins.value = pins.value.filter((p) => p.id !== pinId)
 }
+
+function handleSelectCityPin(pin: PinRecord) {
+  showCitySheet.value = false
+  if (pin.lat || pin.lng) {
+    focusCoordinate(pin.lat, pin.lng, 14)
+  }
+  activePin.value = pin
+  showPinDetail.value = true
+}
 </script>
 
 <template>
@@ -432,7 +456,7 @@ function handlePinDeleted(pinId: string) {
           </view>
 
           <view class="toolbar-right">
-            <view class="city-badge">
+            <view class="city-badge" @click="showCitySheet = true">
               <text class="city-text">🏙️ {{ litCitiesCount }} 城</text>
             </view>
             <text class="tool-icon" @click="showPoiSearch = true">🔍</text>
@@ -517,6 +541,39 @@ function handlePinDeleted(pinId: string) {
       @edit="handleEditPin"
       @deleted="handlePinDeleted"
     />
+
+    <!-- 已点亮城市与足迹列表底部弹窗 -->
+    <wd-popup
+      v-model="showCitySheet"
+      position="bottom"
+      custom-style="border-top-left-radius: 36rpx; border-top-right-radius: 36rpx; padding: 20rpx 36rpx 48rpx; background: var(--er-surface); box-sizing: border-box;"
+    >
+      <view class="city-sheet" :style="themeStore.themeStyleVars">
+        <view class="sheet-handle" />
+        <text class="sheet-title">已点亮 {{ litCitiesCount }} 座城市</text>
+        <view v-if="cityPinGroups.length === 0" class="sheet-empty">
+          <text class="sheet-empty-text">还没有记录足迹地点，去地图上打卡第一座城市吧</text>
+        </view>
+        <scroll-view v-else scroll-y class="sheet-scroll">
+          <view class="city-groups">
+            <view v-for="group in cityPinGroups" :key="group.city" class="city-group">
+              <text class="city-group-title">{{ group.city }}（{{ group.pins.length }} 处）</text>
+              <view
+                v-for="p in group.pins"
+                :key="p.id"
+                class="city-pin-row"
+                @click="handleSelectCityPin(p)"
+              >
+                <text class="city-pin-name">
+                  {{ p.category === 'travel' ? '✈️' : '🍜' }} {{ p.name }}
+                </text>
+                <text class="city-pin-rating">★{{ p.rating }}</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </wd-popup>
   </view>
 </template>
 
@@ -746,5 +803,85 @@ function handlePinDeleted(pinId: string) {
 .mini-status {
   font-size: 21rpx;
   color: var(--er-text-muted);
+}
+
+.city-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.sheet-handle {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background-color: var(--er-border);
+  align-self: center;
+  margin-bottom: 6rpx;
+}
+
+.sheet-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--er-text);
+}
+
+.sheet-empty {
+  padding: 48rpx 20rpx;
+  text-align: center;
+}
+
+.sheet-empty-text {
+  font-size: 26rpx;
+  color: var(--er-text-muted);
+}
+
+.sheet-scroll {
+  max-height: 620rpx;
+}
+
+.city-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+
+.city-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.city-group-title {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: var(--er-primary-dark);
+}
+
+.city-pin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx;
+  background-color: var(--er-pill-bg);
+}
+
+.city-pin-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 26rpx;
+  color: var(--er-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.city-pin-rating {
+  flex-shrink: 0;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--er-primary-dark);
 }
 </style>

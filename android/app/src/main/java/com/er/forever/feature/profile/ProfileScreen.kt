@@ -97,9 +97,12 @@ import com.er.forever.core.ui.theme.ErThemePalette
 import com.er.forever.core.ui.theme.HOME_CARD_GRADIENTS
 import com.er.forever.core.ui.theme.HOME_CARD_SOLID_COLORS
 import com.er.forever.core.ui.theme.HOME_CARD_TEXT_COLORS
+import com.er.forever.core.ui.theme.HomeCardBackgroundLayers
 import com.er.forever.core.ui.theme.HomeCardBgType
+import com.er.forever.core.ui.theme.HomeCardEffect
 import com.er.forever.core.ui.theme.HomeCardStyle
 import com.er.forever.core.ui.theme.HomeCardTextColorMode
+import androidx.compose.material3.Slider
 import com.er.forever.core.ui.theme.parseColorOrDefault
 import com.er.forever.core.ui.theme.resolveCardTextColors
 import com.er.forever.core.update.UpdateDialog
@@ -114,6 +117,8 @@ import java.time.ZoneOffset
 fun ProfileScreen(
     isPaired: Boolean = true,
     onGoToPairing: () -> Unit = {},
+    onOpenDiary: (String) -> Unit = {},
+    onOpenPinOnMap: (String) -> Unit = {},
     onLogout: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
@@ -125,6 +130,7 @@ fun ProfileScreen(
     var showUnbindConfirm by remember { mutableStateOf(false) }
     var showBindPrompt by remember { mutableStateOf(false) }
     var showEditProfile by remember { mutableStateOf(false) }
+    var showEditBotPartner by remember { mutableStateOf(false) }
     var showEditHomeTitle by remember { mutableStateOf(false) }
     var showAlbum by remember { mutableStateOf(false) }
     var showChangePassword by remember { mutableStateOf(false) }
@@ -142,7 +148,17 @@ fun ProfileScreen(
     }
 
     if (showAlbum) {
-        AlbumScreen(onBack = { showAlbum = false })
+        AlbumScreen(
+            onBack = { showAlbum = false },
+            onOpenDiary = { diaryId ->
+                showAlbum = false
+                onOpenDiary(diaryId)
+            },
+            onOpenPin = { pinId ->
+                showAlbum = false
+                onOpenPinOnMap(pinId)
+            }
+        )
         return
     }
 
@@ -320,6 +336,73 @@ fun ProfileScreen(
                             contentDescription = "编辑个人信息",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            if (isPaired && state.isBotPartner) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable { showEditBotPartner = true },
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!state.partnerAvatarUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = state.partnerAvatarUrl,
+                                    contentDescription = "人机头像",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    text = state.partnerNickname.ifBlank { "机" }.take(1),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(16.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = state.partnerNickname.ifBlank { "小机器人" },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "人机伴侣 · 点击修改头像与昵称",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        IconButton(onClick = { showEditBotPartner = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = "修改人机伴侣信息",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -732,11 +815,17 @@ fun ProfileScreen(
     }
 
     if (showUnbindConfirm) {
+        val baseTip = "解除后双方将立即退出当前配对状态，并通知对方；原历史数据会安全保留，若之后与同一位伴侣重新配对将自动恢复全部回忆。"
+        val botTip = if (state.isBotPartner) {
+            "\n\n提示：当前绑定的是人机伴侣，如需后续恢复绑定该人机及历史数据，请先在「我的 → 人机伴侣资料」中复制并保存好人机邮箱地址。"
+        } else {
+            ""
+        }
         AlertDialog(
             onDismissRequest = { if (!state.isSaving) showUnbindConfirm = false },
             title = { Text("确认解除伴侣绑定？") },
             text = {
-                Text("解除后双方将立即退出当前配对状态，并通知对方；原历史数据会安全保留，若之后与同一位伴侣重新配对将自动恢复全部回忆。")
+                Text(baseTip + botTip)
             },
             confirmButton = {
                 TextButton(
@@ -799,6 +888,24 @@ fun ProfileScreen(
                 viewModel.updateProfile(nickname, birthday, birthdayLunar) {
                     showEditProfile = false
                 }
+            }
+        )
+    }
+
+    if (showEditBotPartner) {
+        EditBotPartnerDialog(
+            initialNickname = state.partnerNickname.ifBlank { "小机器人" },
+            initialAvatarUrl = state.partnerAvatarUrl,
+            botEmail = state.partnerEmail,
+            isSaving = state.isSaving,
+            onCopyEmail = { email ->
+                clipboard.setText(AnnotatedString(email))
+                viewModel.showMessage("已复制人机邮箱，请妥善保存用于恢复绑定")
+            },
+            onDismiss = { showEditBotPartner = false },
+            onSave = { nickname, avatarUri ->
+                viewModel.updateBotPartner(nickname, avatarUri)
+                showEditBotPartner = false
             }
         )
     }
@@ -978,6 +1085,125 @@ private fun HomeTitleEditorDialog(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditBotPartnerDialog(
+    initialNickname: String,
+    initialAvatarUrl: String?,
+    botEmail: String,
+    isSaving: Boolean,
+    onCopyEmail: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (nickname: String, avatarUri: Uri?) -> Unit
+) {
+    var nickname by remember { mutableStateOf(initialNickname) }
+    var pickedAvatarUri by remember { mutableStateOf<Uri?>(null) }
+
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) pickedAvatarUri = uri
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("修改人机伴侣资料") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .clickable {
+                            picker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val previewModel: Any? = pickedAvatarUri ?: initialAvatarUrl
+                    if (previewModel != null && previewModel.toString().isNotBlank()) {
+                        AsyncImage(
+                            model = previewModel,
+                            contentDescription = "人机头像",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = nickname.trim().ifBlank { "机" }.take(1),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+                Text(
+                    text = "点击头像可更换图片",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it.take(40) },
+                    label = { Text("人机昵称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (botEmail.isNotBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            .clickable { onCopyEmail(botEmail) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "人机邮箱（恢复绑定凭据 · 不可修改）",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "点击复制",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = botEmail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(nickname.trim(), pickedAvatarUri) },
+                enabled = !isSaving && nickname.isNotBlank()
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+}
+
 @Composable
 private fun ProfileEditorDialog(
     initialNickname: String,
@@ -1252,84 +1478,14 @@ private fun HomeCardStyleSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(128.dp)
-                    .then(
-                        if (style.effectGlass) {
-                            Modifier.border(
-                                width = 1.2.dp,
-                                color = Color.White.copy(alpha = 0.5f),
-                                shape = MaterialTheme.shapes.extraLarge
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
                     .clip(MaterialTheme.shapes.extraLarge)
             ) {
-                val bgMod = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { alpha = if (style.effectTransparent) 0.62f else 1f }
-                    .then(if (style.effectBlur) Modifier.blur(12.dp) else Modifier)
-
-                when (style.bgType) {
-                    HomeCardBgType.DEFAULT -> Box(modifier = bgMod.background(defaultGradient))
-                    HomeCardBgType.COLOR -> Box(
-                        modifier = bgMod.background(
-                            parseColorOrDefault(style.colorHex, MaterialTheme.colorScheme.primaryContainer)
-                        )
-                    )
-                    HomeCardBgType.GRADIENT -> {
-                        val opt = HOME_CARD_GRADIENTS.firstOrNull { it.key == style.gradientKey }
-                            ?: HOME_CARD_GRADIENTS.first()
-                        Box(
-                            modifier = bgMod.background(
-                                Brush.linearGradient(opt.colors.map { Color(it) })
-                            )
-                        )
-                    }
-                    HomeCardBgType.IMAGE -> {
-                        val file = style.imagePath.takeIf { it.isNotBlank() }?.let { File(it) }
-                        if (file != null && file.exists()) {
-                            AsyncImage(
-                                model = file,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = bgMod
-                            )
-                        } else {
-                            Box(modifier = bgMod.background(defaultGradient))
-                        }
-                    }
-                }
-
-                if (previewColors.needsDarkScrim) {
-                    Box(modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.24f)))
-                } else if (previewColors.needsLightScrim) {
-                    Box(modifier = Modifier.matchParentSize().background(Color.White.copy(alpha = 0.24f)))
-                }
-
-                if (style.effectFrosted) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(Color.White.copy(alpha = 0.26f))
-                    )
-                }
-
-                if (style.effectGlass) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.32f),
-                                        Color.White.copy(alpha = 0.05f),
-                                        Color.White.copy(alpha = 0.16f)
-                                    )
-                                )
-                            )
-                    )
-                }
+                HomeCardBackgroundLayers(
+                    style = style,
+                    textColors = previewColors,
+                    defaultGradient = defaultGradient,
+                    shape = MaterialTheme.shapes.extraLarge
+                )
 
                 Column(
                     modifier = Modifier
@@ -1543,42 +1699,63 @@ private fun HomeCardStyleSheet(
                 }
             }
 
-            // 2. 质感特效（可多选叠加）
+            // 2. 质感特效（单选）
             Text(
-                text = "质感特效（可多选叠加）",
+                text = "质感特效（单选）",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val effects = listOf(
-                    Triple("模糊", style.effectBlur) { v: Boolean -> onUpdateStyle(style.copy(effectBlur = v)) },
-                    Triple("透明", style.effectTransparent) { v: Boolean -> onUpdateStyle(style.copy(effectTransparent = v)) },
-                    Triple("玻璃", style.effectGlass) { v: Boolean -> onUpdateStyle(style.copy(effectGlass = v)) },
-                    Triple("磨砂", style.effectFrosted) { v: Boolean -> onUpdateStyle(style.copy(effectFrosted = v)) }
-                )
-                effects.forEach { (label, checked, onToggle) ->
+                HomeCardEffect.entries.forEach { effectOption ->
+                    val selected = style.effect == effectOption
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(36.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (checked) MaterialTheme.colorScheme.primaryContainer
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceVariant
                             )
-                            .clickable { onToggle(!checked) },
+                            .clickable { onUpdateStyle(style.copy(effect = effectOption)) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (checked) "✓ $label" else label,
+                            text = effectOption.label,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (checked) MaterialTheme.colorScheme.primary
+                            color = if (selected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            if (style.effect != HomeCardEffect.NONE) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "特效强度",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${(style.effectIntensity.coerceIn(0.2f, 1f) * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = style.effectIntensity.coerceIn(0.2f, 1f),
+                        onValueChange = { onUpdateStyle(style.copy(effectIntensity = it)) },
+                        valueRange = 0.2f..1.0f
+                    )
                 }
             }
 

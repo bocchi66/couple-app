@@ -1,5 +1,6 @@
 import { ApiError, http } from './http'
 import type { UploadedImage, UploadSignResponse } from '@/types/api'
+import { buildLiveImageUrl, extractEmbeddedMp4 } from '@/utils/livePhoto'
 
 function resolveExt(filePath: string): 'jpg' | 'jpeg' | 'png' | 'webp' {
   const cleanPath = filePath.split('?')[0].toLowerCase()
@@ -72,6 +73,32 @@ export async function uploadImage(filePath: string): Promise<UploadedImage> {
   const sign = await http.post<UploadSignResponse>('/api/upload/sign', { ext })
   const buffer = await readFileAsArrayBuffer(filePath)
   await putToPresignedUrl(sign.upload_url, sign.content_type, buffer)
+  return {
+    key: sign.key,
+    publicUrl: sign.public_url,
+  }
+}
+
+export async function uploadImageWithLiveSupport(filePath: string): Promise<UploadedImage> {
+  const ext = resolveExt(filePath)
+  const buffer = await readFileAsArrayBuffer(filePath)
+  const sign = await http.post<UploadSignResponse>('/api/upload/sign', { ext })
+  await putToPresignedUrl(sign.upload_url, sign.content_type, buffer)
+
+  const mp4Buffer = extractEmbeddedMp4(buffer)
+  if (mp4Buffer) {
+    try {
+      const mp4Sign = await http.post<UploadSignResponse>('/api/upload/sign', { ext: 'mp4' })
+      await putToPresignedUrl(mp4Sign.upload_url, mp4Sign.content_type || 'video/mp4', mp4Buffer)
+      return {
+        key: sign.key,
+        publicUrl: buildLiveImageUrl(sign.public_url, mp4Sign.public_url),
+      }
+    } catch {
+      // Fall back to static image if MP4 upload fails
+    }
+  }
+
   return {
     key: sign.key,
     publicUrl: sign.public_url,

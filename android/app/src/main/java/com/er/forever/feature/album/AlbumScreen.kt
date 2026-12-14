@@ -48,6 +48,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.er.forever.core.ui.component.LiveAwareAsyncImage
+import com.er.forever.core.ui.component.LivePhotoFullscreenView
 import com.er.forever.feature.diary.AlbumMonthGroup
 import com.er.forever.feature.diary.AlbumPhotoItem
 import com.er.forever.feature.diary.AlbumPhotoSource
@@ -63,6 +65,8 @@ private enum class AlbumFilter(val label: String) {
 @Composable
 fun AlbumScreen(
     onBack: () -> Unit,
+    onOpenDiary: (String) -> Unit = {},
+    onOpenPin: (String) -> Unit = {},
     viewModel: DiaryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -168,8 +172,8 @@ fun AlbumScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     rowPhotos.forEach { photo ->
-                                        AsyncImage(
-                                            model = photo.url,
+                                        LiveAwareAsyncImage(
+                                            imageUrl = photo.url,
                                             contentDescription = photo.date,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -203,12 +207,10 @@ fun AlbumScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.94f))
-                    .clickable { previewPhoto = null }
             ) {
-                AsyncImage(
-                    model = photo.url,
+                LivePhotoFullscreenView(
+                    imageUrl = photo.url,
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(16.dp)
@@ -225,19 +227,45 @@ fun AlbumScreen(
                         tint = Color.White
                     )
                 }
+                val canJump = photo.sourceId.isNotBlank()
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.55f))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .clickable(enabled = canJump) {
+                            val targetId = photo.sourceId
+                            val sourceType = photo.sourceType
+                            previewPhoto = null
+                            onBack()
+                            if (sourceType == AlbumPhotoSource.DIARY) {
+                                onOpenDiary(targetId)
+                            } else {
+                                onOpenPin(targetId)
+                            }
+                        }
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = listOf(photo.date, photo.sourceLabel).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.8f)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = listOf(photo.date, photo.sourceLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (canJump) {
+                            Text(
+                                text = if (photo.sourceType == AlbumPhotoSource.DIARY) "查看日记 ↗" else "查看足迹 ↗",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     if (photo.caption.isNotBlank()) {
                         Text(
                             text = photo.caption,

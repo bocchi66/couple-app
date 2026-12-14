@@ -54,6 +54,20 @@
 - [x] **Phase 5**：地图全国视图、POI 搜索与打点、实时位置上报与双人距离栏
 - [x] **Phase 6**：家（4 Tab 滑动 + 搜索 + 待办/家务/商店/券包完整交互）、我的页面、内容安全检测与提审
 
+### 后续版本增量登记（v1.2.0）
+- [x] **[Android v1.2.0] 系统公告、日记日期时分与评论图片、实况照片、相册跳转、人机伴侣**（日期：2026-12-14）
+  - **涉及端**：Android / Server / MiniProgram
+  - **后端接口变化**：
+    - 新增 `announcements` 集合（`title`、`content`、`image`、`image_url`、`published`），客户端只读拉取 `published=true`
+    - 扩展 `diary_comments`：`content` 改为非必填，新增 `images` JSON 数组字段
+    - 扩展 `users.is_bot` 与 `couples.is_bot_partner`，新增 `POST /api/couple/pair-bot`、`POST /api/couple/update-bot`、`GET /api/couple/me` 返回 `is_bot_partner`（均向后兼容）
+  - **Android 参考文件**：`HomeScreen.kt`、`DiaryScreen.kt`、`AlbumScreen.kt`、`PairingScreen.kt`、`ProfileScreen.kt`、`MotionPhotoUtils.kt`、`LivePhotoViewer.kt`
+  - **小程序待办要点**：
+    - 首页右上角通知按钮、未读/历史公告弹窗、启动自动弹出最新未读公告与已读标记
+    - 写日记支持选日期（默认今天）并精确到 `HH:mm`；评论支持加图（最多 3 张）与预览
+    - 照片墙点击底部内容跳转对应日记或地图 Pin
+    - 支持人机伴侣配对并在设置中修改人机头像与昵称（实况照片按微信小程序平台能力适配）
+
 ### 后续版本增量登记模板（v1.2+ 示例，新增时复制使用）
 ```markdown
 - [ ] **[Android v1.2.0] 功能名称**（日期：YYYY-MM-DD）

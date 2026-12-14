@@ -21,7 +21,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'saved'): void
-  (e: 'dismissMilestone', dismissKey: string): void
+  (e: 'dismiss-milestone', dismissKey: string): void
 }>()
 
 const authStore = useAuthStore()
@@ -118,7 +118,7 @@ async function handleSave() {
         pinned: pinned.value,
       })
       if (props.editingMilestone) {
-        emit('dismissMilestone', `${props.editingMilestone.id}:${props.editingMilestone.date}`)
+        emit('dismiss-milestone', `${props.editingMilestone.id}:${props.editingMilestone.date}`)
         uni.showToast({ title: '已保存修改', icon: 'success' })
       } else {
         uni.showToast({ title: '已添加纪念日', icon: 'success' })
@@ -142,9 +142,9 @@ function handleDelete() {
       title: '删除纪念日',
       content: `确定要删除「${target.title}」吗？`,
       confirmColor: '#B5666E',
-      success: (res) => {
+            success: (res) => {
         if (!res.confirm) return
-        emit('dismissMilestone', `${target.id}:${target.date}`)
+        emit('dismiss-milestone', `${target.id}:${target.date}`)
         uni.showToast({ title: '已删除', icon: 'success' })
         popupVisible.value = false
       },

@@ -5,6 +5,7 @@ import type {
   CoupleMeResponse,
   CoupleUpdateResponse,
   MoodOption,
+  UpdateBotResponse,
 } from '@/types/api'
 
 export function fetchCoupleMe() {
@@ -45,4 +46,19 @@ export function updateCoupleCustomTags(payload: {
 
 export function unbindCouple() {
   return http.post<{ ok: boolean }>('/api/couple/unbind')
+}
+
+export function pairBot(payload: {
+  nickname?: string
+  start_date?: string
+  bot_email?: string
+}) {
+  return http.post<CoupleJoinResponse>('/api/couple/pair-bot', payload)
+}
+
+export function updateBotPartner(payload: {
+  nickname?: string
+  avatar_key?: string
+}) {
+  return http.post<UpdateBotResponse>('/api/couple/update-bot', payload)
 }

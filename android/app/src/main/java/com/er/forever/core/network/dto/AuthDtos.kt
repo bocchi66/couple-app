@@ -62,7 +62,8 @@ data class UserDto(
     @SerialName("avatar_key") val avatarKey: String = "",
     val couple: String = "",
     val birthday: String = "",
-    @SerialName("birthday_lunar") val birthdayLunar: Boolean = false
+    @SerialName("birthday_lunar") val birthdayLunar: Boolean = false,
+    @SerialName("is_bot") val isBot: Boolean = false
 )
 
 @Serializable
@@ -80,6 +81,7 @@ data class CoupleDto(
     @SerialName("invite_expires") val inviteExpires: String = "",
     @SerialName("start_date") val startDate: String = "",
     @SerialName("home_title") val homeTitle: String = "",
+    @SerialName("is_bot_partner") val isBotPartner: Boolean = false,
     @SerialName("custom_moods") val customMoods: List<CustomMoodItem> = emptyList(),
     @SerialName("diary_mood_tags") val diaryMoodTags: List<String> = emptyList(),
     @SerialName("diary_weather_tags") val diaryWeatherTags: List<String> = emptyList()
@@ -115,7 +117,8 @@ data class PartnerSummaryDto(
     val avatar: String = "",
     @SerialName("avatar_key") val avatarKey: String = "",
     val birthday: String = "",
-    @SerialName("birthday_lunar") val birthdayLunar: Boolean = false
+    @SerialName("birthday_lunar") val birthdayLunar: Boolean = false,
+    @SerialName("is_bot") val isBot: Boolean = false
 )
 
 @Serializable
@@ -136,6 +139,25 @@ data class InviteResponse(
 data class JoinCoupleRequest(
     @SerialName("invite_code") val inviteCode: String,
     @SerialName("start_date") val startDate: String = ""
+)
+
+@Serializable
+data class PairBotRequest(
+    val nickname: String = "",
+    @SerialName("avatar_key") val avatarKey: String = "",
+    @SerialName("start_date") val startDate: String = "",
+    @SerialName("bot_email") val botEmail: String = ""
+)
+
+@Serializable
+data class UpdateBotRequest(
+    val nickname: String? = null,
+    @SerialName("avatar_key") val avatarKey: String? = null
+)
+
+@Serializable
+data class UpdateBotResponse(
+    val partner: PartnerSummaryDto
 )
 
 @Serializable

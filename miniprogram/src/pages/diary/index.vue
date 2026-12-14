@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { msgSecCheck } from '@/api/auth'
 import {
@@ -14,7 +14,9 @@ import {
   listPins,
   normalizeStringArray,
 } from '@/api/diary'
+import { uploadImage } from '@/api/upload'
 import EmojiPickerModal from '@/components/EmojiPickerModal.vue'
+import LivePhotoModal, { type LivePhotoSlideItem } from '@/components/LivePhotoModal.vue'
 import UnpairedGateCard from '@/components/UnpairedGateCard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useMapFocusStore } from '@/stores/mapFocus'
@@ -27,6 +29,7 @@ import type {
 } from '@/types/api'
 import { resolveAvatarUrl } from '@/utils/avatar'
 import { ensurePageAccess } from '@/utils/guard'
+import { isLivePhotoUrl, stripLiveFragment } from '@/utils/livePhoto'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
@@ -48,7 +51,15 @@ const reactionTargetDiaryId = ref('')
 const showCommentModal = ref(false)
 const commentTargetDiaryId = ref('')
 const commentInput = ref('')
+const commentImages = ref<string[]>([])
+const uploadingCommentImg = ref(false)
 const submittingComment = ref(false)
+
+const showLiveModal = ref(false)
+const liveModalItems = ref<LivePhotoSlideItem[]>([])
+const liveModalIndex = ref(0)
+
+const focusedDiaryId = ref('')
 
 const pinMap = computed(() => {
   const map = new Map<string, PinRecord>()
@@ -85,7 +96,10 @@ async function loadAllDiaryData() {
     }))
   }
   if (cRes.status === 'fulfilled') {
-    comments.value = cRes.value.items || []
+    comments.value = (cRes.value.items || []).map((item) => ({
+      ...item,
+      images: normalizeStringArray(item.images),
+    }))
   }
   if (rRes.status === 'fulfilled') {
     reactions.value = rRes.value.items || []
@@ -98,11 +112,29 @@ async function loadAllDiaryData() {
   }
 }
 
-onShow(() => {
+onShow(async () => {
   const allowed = ensurePageAccess()
   if (!allowed) return
   if (authStore.isPaired) {
-    loadAllDiaryData()
+    const focusId = mapFocusStore.consumeFocusDiaryId()
+    if (focusId) {
+      filterMode.value = 'all'
+      keyword.value = ''
+    }
+    await loadAllDiaryData()
+    if (focusId) {
+      focusedDiaryId.value = focusId
+      await nextTick()
+      uni.pageScrollTo({
+        selector: `#diary-${focusId}`,
+        duration: 300,
+      })
+      setTimeout(() => {
+        if (focusedDiaryId.value === focusId) {
+          focusedDiaryId.value = ''
+        }
+      }, 3000)
+    }
   }
 })
 
@@ -138,9 +170,21 @@ function getAuthorAvatarUrl(userId: string): string {
   return ''
 }
 
+function formatCreatedHHmm(raw?: string): string {
+  if (!raw) return ''
+  const iso = raw.includes('T') ? raw : raw.replace(' ', 'T')
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return ''
+  const hh = String(dt.getHours()).padStart(2, '0')
+  const mm = String(dt.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
 function getDiaryMeta(d: DiaryRecord): string {
   const datePart = d.diary_date || (d.created || '').slice(0, 10)
-  return [datePart, d.mood, d.weather].filter(Boolean).join(' · ')
+  const timePart = formatCreatedHHmm(d.created)
+  const dateTimePart = timePart ? `${datePart} ${timePart}` : datePart
+  return [dateTimePart, d.mood, d.weather].filter(Boolean).join(' · ')
 }
 
 function getDiaryComments(diaryId: string) {
@@ -211,14 +255,48 @@ function onEmojiSelected(emoji: string) {
 function openCommentForDiary(diaryId: string) {
   commentTargetDiaryId.value = diaryId
   commentInput.value = ''
+  commentImages.value = []
   showCommentModal.value = true
 }
 
+function handleChooseCommentImages() {
+  if (uploadingCommentImg.value) return
+  const remain = 3 - commentImages.value.length
+  if (remain <= 0) {
+    uni.showToast({ title: '评论最多添加 3 张图片', icon: 'none' })
+    return
+  }
+  uni.chooseImage({
+    count: remain,
+    sizeType: ['compressed'],
+    success: async (res) => {
+      const paths = res.tempFilePaths || []
+      if (paths.length === 0) return
+      uploadingCommentImg.value = true
+      try {
+        for (const p of paths) {
+          const uploaded = await uploadImage(p)
+          commentImages.value = [...commentImages.value, uploaded.publicUrl]
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '上传评论图片失败'
+        uni.showToast({ title: message, icon: 'none' })
+      } finally {
+        uploadingCommentImg.value = false
+      }
+    },
+  })
+}
+
+function removeCommentImage(idx: number) {
+  commentImages.value = commentImages.value.filter((_, i) => i !== idx)
+}
+
 async function handleSubmitComment() {
-  if (submittingComment.value) return
+  if (submittingComment.value || uploadingCommentImg.value) return
   const content = commentInput.value.trim()
-  if (!content) {
-    uni.showToast({ title: '请输入评论内容', icon: 'none' })
+  if (!content && commentImages.value.length === 0) {
+    uni.showToast({ title: '请输入评论内容或添加图片', icon: 'none' })
     return
   }
   const coupleId = authStore.couple?.id
@@ -227,18 +305,24 @@ async function handleSubmitComment() {
 
   submittingComment.value = true
   try {
-    const check = await msgSecCheck(content, 2)
-    if (!check.passed) {
-      uni.showToast({ title: '评论内容包含违规词汇，请修改后再发送', icon: 'none' })
-      return
+    if (content) {
+      const check = await msgSecCheck(content, 2)
+      if (!check.passed) {
+        uni.showToast({ title: '评论内容包含违规词汇，请修改后再发送', icon: 'none' })
+        return
+      }
     }
     const created = await createDiaryComment({
       couple: coupleId,
       diary: commentTargetDiaryId.value,
       author: userId,
       content,
+      images: commentImages.value,
     })
-    comments.value = [...comments.value, created]
+    comments.value = [
+      ...comments.value,
+      { ...created, images: normalizeStringArray(created.images) },
+    ]
     showCommentModal.value = false
   } catch (err) {
     const message = err instanceof Error ? err.message : '发送评论失败'
@@ -286,10 +370,20 @@ function handleDeleteDiary(d: DiaryRecord) {
 }
 
 function previewImages(urls: string[], current: string) {
+  const cleanUrls = urls.map((u) => stripLiveFragment(u))
   uni.previewImage({
-    urls,
-    current,
+    urls: cleanUrls,
+    current: stripLiveFragment(current),
   })
+}
+
+function openDiaryMedia(d: DiaryRecord, index: number) {
+  liveModalItems.value = d.images.map((url) => ({
+    url,
+    date: d.diary_date || (d.created || '').slice(0, 10),
+  }))
+  liveModalIndex.value = index
+  showLiveModal.value = true
 }
 
 function goCreateDiary() {
@@ -360,7 +454,13 @@ function goAlbum() {
       </view>
 
       <view v-else class="diary-list">
-        <view v-for="d in filteredDiaries" :key="d.id" class="er-card diary-card">
+        <view
+          v-for="d in filteredDiaries"
+          :id="`diary-${d.id}`"
+          :key="d.id"
+          class="er-card diary-card"
+          :class="{ focused: focusedDiaryId === d.id }"
+        >
           <view class="card-header">
             <view class="author-left">
               <view class="avatar-circle">
@@ -390,23 +490,32 @@ function goAlbum() {
           <text v-if="d.content" class="diary-content">{{ d.content }}</text>
 
           <!-- 图片 -->
-          <view v-if="d.images.length === 1" class="single-img-wrap">
+          <view v-if="d.images.length === 1" class="single-img-wrap" @click="openDiaryMedia(d, 0)">
             <image
               class="single-img"
-              :src="d.images[0]"
+              :src="stripLiveFragment(d.images[0])"
               mode="aspectFill"
-              @click="previewImages(d.images, d.images[0])"
             />
+            <view v-if="isLivePhotoUrl(d.images[0])" class="live-badge">
+              <text class="live-badge-text">LIVE</text>
+            </view>
           </view>
           <view v-else-if="d.images.length > 1" class="multi-img-grid">
-            <image
-              v-for="img in d.images"
-              :key="img"
-              class="grid-img"
-              :src="img"
-              mode="aspectFill"
-              @click="previewImages(d.images, img)"
-            />
+            <view
+              v-for="(img, idx) in d.images"
+              :key="`${img}_${idx}`"
+              class="grid-img-wrap"
+              @click="openDiaryMedia(d, idx)"
+            >
+              <image
+                class="grid-img"
+                :src="stripLiveFragment(img)"
+                mode="aspectFill"
+              />
+              <view v-if="isLivePhotoUrl(img)" class="live-badge">
+                <text class="live-badge-text">LIVE</text>
+              </view>
+            </view>
           </view>
 
           <!-- 关联足迹 -->
@@ -442,18 +551,30 @@ function goAlbum() {
             <view
               v-for="c in getDiaryComments(d.id)"
               :key="c.id"
-              class="comment-row"
+              class="comment-item"
             >
-              <text class="comment-text">
-                <text class="comment-author">{{ getAuthorName(c.author) }}: </text>{{ c.content }}
-              </text>
-              <text
-                v-if="c.author === authStore.user?.id"
-                class="comment-del"
-                @click="handleDeleteComment(c.id)"
-              >
-                删除
-              </text>
+              <view class="comment-row">
+                <text class="comment-text">
+                  <text class="comment-author">{{ getAuthorName(c.author) }}: </text>{{ c.content || (c.images?.length ? '[图片]' : '') }}
+                </text>
+                <text
+                  v-if="c.author === authStore.user?.id"
+                  class="comment-del"
+                  @click="handleDeleteComment(c.id)"
+                >
+                  删除
+                </text>
+              </view>
+              <view v-if="c.images && c.images.length > 0" class="comment-img-row">
+                <image
+                  v-for="(cImg, cIdx) in c.images"
+                  :key="`${c.id}_${cIdx}`"
+                  class="comment-thumb"
+                  :src="stripLiveFragment(cImg)"
+                  mode="aspectFill"
+                  @click="previewImages(c.images || [], cImg)"
+                />
+              </view>
             </view>
           </view>
         </view>
@@ -484,16 +605,36 @@ function goAlbum() {
           maxlength="500"
           placeholder="想对 TA 说点什么..."
         />
+        <view class="comment-upload-section">
+          <text class="comment-upload-label">配图（{{ commentImages.length }}/3）</text>
+          <view class="comment-upload-grid">
+            <view v-for="(cImg, cIdx) in commentImages" :key="`${cImg}_${cIdx}`" class="comment-slot">
+              <image class="comment-slot-img" :src="cImg" mode="aspectFill" @click="previewImages(commentImages, cImg)" />
+              <view class="comment-slot-del" @click.stop="removeCommentImage(cIdx)">
+                <text class="comment-slot-del-x">×</text>
+              </view>
+            </view>
+            <view v-if="commentImages.length < 3" class="comment-slot-add" @click="handleChooseCommentImages">
+              <text class="comment-slot-plus">{{ uploadingCommentImg ? '…' : '+' }}</text>
+            </view>
+          </view>
+        </view>
         <wd-button
           type="primary"
           block
-          :loading="submittingComment"
+          :loading="submittingComment || uploadingCommentImg"
           @click="handleSubmitComment"
         >
           发送评论
         </wd-button>
       </view>
     </wd-popup>
+
+    <LivePhotoModal
+      v-model="showLiveModal"
+      :items="liveModalItems"
+      :initial-index="liveModalIndex"
+    />
   </view>
 </template>
 
@@ -609,6 +750,12 @@ function goAlbum() {
   flex-direction: column;
   gap: 18rpx;
   padding: 30rpx 32rpx;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+
+  &.focused {
+    border: 2rpx solid var(--er-primary-dark);
+    box-shadow: 0 8rpx 28rpx rgba(232, 160, 168, 0.35);
+  }
 }
 
 .card-header {
@@ -697,7 +844,10 @@ function goAlbum() {
 }
 
 .single-img-wrap {
+  position: relative;
   width: 70%;
+  border-radius: 24rpx;
+  overflow: hidden;
 }
 
 .single-img {
@@ -712,10 +862,33 @@ function goAlbum() {
   gap: 10rpx;
 }
 
-.grid-img {
+.grid-img-wrap {
+  position: relative;
   width: 100%;
   height: 190rpx;
   border-radius: 18rpx;
+  overflow: hidden;
+}
+
+.grid-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 18rpx;
+}
+
+.live-badge {
+  position: absolute;
+  right: 8rpx;
+  bottom: 8rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background-color: rgba(0, 0, 0, 0.58);
+}
+
+.live-badge-text {
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #ffffff;
 }
 
 .pin-chip {
@@ -782,11 +955,29 @@ function goAlbum() {
   background-color: var(--er-bg);
 }
 
+.comment-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
 .comment-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 14rpx;
+}
+
+.comment-img-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.comment-thumb {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 14rpx;
 }
 
 .comment-text {
@@ -848,5 +1039,67 @@ function goAlbum() {
   color: var(--er-text);
   border: 1rpx solid var(--er-border);
   box-sizing: border-box;
+}
+
+.comment-upload-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.comment-upload-label {
+  font-size: 23rpx;
+  color: var(--er-text-muted);
+}
+
+.comment-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12rpx;
+}
+
+.comment-slot {
+  position: relative;
+  height: 130rpx;
+}
+
+.comment-slot-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 16rpx;
+}
+
+.comment-slot-del {
+  position: absolute;
+  top: 6rpx;
+  right: 6rpx;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 999rpx;
+  background-color: rgba(0, 0, 0, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comment-slot-del-x {
+  color: #ffffff;
+  font-size: 24rpx;
+  line-height: 1;
+}
+
+.comment-slot-add {
+  height: 130rpx;
+  border-radius: 16rpx;
+  background-color: var(--er-bg);
+  border: 2rpx dashed var(--er-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comment-slot-plus {
+  font-size: 40rpx;
+  color: var(--er-text-muted);
 }
 </style>

@@ -114,6 +114,7 @@ routerAdd("POST", "/api/couple/join", (e) => {
             avatar_key: record.getString("avatar_key"),
             birthday: record.getString("birthday"),
             birthday_lunar: record.getBool("birthday_lunar"),
+            is_bot: record.getBool("is_bot"),
         };
     }
 
@@ -137,6 +138,7 @@ routerAdd("POST", "/api/couple/join", (e) => {
             invite_expires: record.getString("invite_expires"),
             start_date: record.getString("start_date"),
             home_title: record.getString("home_title"),
+            is_bot_partner: record.getBool("is_bot_partner"),
             custom_moods: parseJsonArray("custom_moods"),
             diary_mood_tags: parseJsonArray("diary_mood_tags"),
             diary_weather_tags: parseJsonArray("diary_weather_tags"),
@@ -330,6 +332,7 @@ routerAdd("GET", "/api/couple/me", (e) => {
             avatar_key: record.getString("avatar_key"),
             birthday: record.getString("birthday"),
             birthday_lunar: record.getBool("birthday_lunar"),
+            is_bot: record.getBool("is_bot"),
         };
     }
 
@@ -353,6 +356,7 @@ routerAdd("GET", "/api/couple/me", (e) => {
             invite_expires: record.getString("invite_expires"),
             start_date: record.getString("start_date"),
             home_title: record.getString("home_title"),
+            is_bot_partner: record.getBool("is_bot_partner"),
             custom_moods: parseJsonArray("custom_moods"),
             diary_mood_tags: parseJsonArray("diary_mood_tags"),
             diary_weather_tags: parseJsonArray("diary_weather_tags"),
@@ -578,6 +582,7 @@ routerAdd("POST", "/api/couple/unbind", (e) => {
     }
 
     let partnerId = "";
+    let isBotPartner = false;
     let myName = auth.getString("nickname") || "对方";
 
     try {
@@ -588,6 +593,7 @@ routerAdd("POST", "/api/couple/unbind", (e) => {
             const userA = coupleRecord.getString("user_a");
             const userB = coupleRecord.getString("user_b");
             partnerId = userA === auth.id ? userB : userA;
+            isBotPartner = coupleRecord.getBool("is_bot_partner");
 
             coupleRecord.set("invite_code", "");
             coupleRecord.set("invite_expires", "");
@@ -611,7 +617,7 @@ routerAdd("POST", "/api/couple/unbind", (e) => {
         return e.internalServerError("解除绑定失败，请稍后重试", null);
     }
 
-    if (partnerId) {
+    if (partnerId && !isBotPartner) {
         try {
             const jpush = require(__hooks + "/jpush_helper.js");
             jpush.sendToUser(
@@ -627,4 +633,292 @@ routerAdd("POST", "/api/couple/unbind", (e) => {
     }
 
     return e.json(200, { ok: true });
+}, $apis.requireAuth());
+
+// POST /api/couple/pair-bot
+// 与人机（虚拟伴侣）配对并直接进入
+routerAdd("POST", "/api/couple/pair-bot", (e) => {
+    const auth = e.auth;
+    if (!auth) {
+        return e.unauthorizedError("请先登录", null);
+    }
+
+    function formatDateOnly(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, "0");
+        const d = String(date.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+    }
+
+    function randomString(len) {
+        const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#";
+        let out = "";
+        for (let i = 0; i < len; i++) {
+            out += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return out;
+    }
+
+    function serializeBotCouple(record) {
+        function parseJsonArray(field) {
+            try {
+                const raw = record.getString(field);
+                if (!raw || raw === "null") return [];
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
+            }
+        }
+        return {
+            id: record.id,
+            user_a: record.getString("user_a"),
+            user_b: record.getString("user_b"),
+            invite_code: "",
+            invite_expires: "",
+            start_date: record.getString("start_date"),
+            home_title: record.getString("home_title"),
+            is_bot_partner: true,
+            custom_moods: parseJsonArray("custom_moods"),
+            diary_mood_tags: parseJsonArray("diary_mood_tags"),
+            diary_weather_tags: parseJsonArray("diary_weather_tags"),
+        };
+    }
+
+    function serializeBotPartner(record) {
+        return {
+            id: record.id,
+            nickname: record.getString("nickname"),
+            email: record.getString("email"),
+            avatar: record.getString("avatar"),
+            avatar_key: record.getString("avatar_key"),
+            birthday: record.getString("birthday"),
+            birthday_lunar: record.getBool("birthday_lunar"),
+            is_bot: true,
+        };
+    }
+
+    const body = e.requestInfo().body || {};
+    const botEmailInput = String(body.bot_email || "").trim().toLowerCase();
+    const botNickname = String(body.nickname || "").trim().slice(0, 40) || "小机器人";
+    const botAvatarKey = String(body.avatar_key || "").trim().slice(0, 255);
+    const startDateInput = String(body.start_date || "").trim();
+    const startDate = /^\d{4}-\d{2}-\d{2}$/.test(startDateInput) ? startDateInput : formatDateOnly(new Date());
+
+    let resultPayload = null;
+    let errorMessage = "";
+
+    try {
+        $app.runInTransaction((txApp) => {
+            const currentUser = txApp.findRecordById("users", auth.id);
+            const currentCoupleId = currentUser.getString("couple");
+            let reusableCouple = null;
+
+            if (currentCoupleId) {
+                try {
+                    const existing = txApp.findRecordById("couples", currentCoupleId);
+                    if (existing.getString("user_b")) {
+                        errorMessage = "你已经完成配对，无法重复配对";
+                        return;
+                    }
+                    reusableCouple = existing;
+                } catch (_) {}
+            }
+
+            if (botEmailInput) {
+                // 通过人机邮箱恢复原人机绑定与历史数据
+                let botUser = null;
+                try {
+                    botUser = txApp.findFirstRecordByFilter("users", "email = {:email}", { email: botEmailInput });
+                } catch (_) {
+                    botUser = null;
+                }
+                if (!botUser || !botUser.getBool("is_bot")) {
+                    errorMessage = "未找到该人机邮箱，请核对后重试";
+                    return;
+                }
+                if (botUser.getString("couple")) {
+                    errorMessage = "该人机当前已处于绑定状态";
+                    return;
+                }
+
+                const historyList = txApp.findRecordsByFilter(
+                    "couples",
+                    "(user_a = {:u1} && user_b = {:u2}) || (user_a = {:u2} && user_b = {:u1})",
+                    "",
+                    20,
+                    0,
+                    { u1: auth.id, u2: botUser.id }
+                ) || [];
+
+                if (historyList.length === 0) {
+                    errorMessage = "未找到你与该人机的历史绑定记录";
+                    return;
+                }
+
+                let targetCouple = historyList[0];
+                let bestScore = -1;
+                const checkCollections = ["diaries", "pins", "anniversaries", "moods", "todos", "chore_logs"];
+                for (let i = 0; i < historyList.length; i++) {
+                    const cand = historyList[i];
+                    let score = 0;
+                    for (let j = 0; j < checkCollections.length; j++) {
+                        try {
+                            const found = txApp.findRecordsByFilter(
+                                checkCollections[j],
+                                "couple = {:cid}",
+                                "",
+                                1,
+                                0,
+                                { cid: cand.id }
+                            );
+                            if (found && found.length > 0) score++;
+                        } catch (_) {}
+                    }
+                    if (score > bestScore) {
+                        bestScore = score;
+                        targetCouple = cand;
+                    }
+                }
+
+                if (reusableCouple && reusableCouple.id !== targetCouple.id) {
+                    try {
+                        txApp.delete(reusableCouple);
+                    } catch (_) {}
+                }
+
+                targetCouple.set("invite_code", "");
+                targetCouple.set("invite_expires", "");
+                targetCouple.set("is_bot_partner", true);
+                if (!targetCouple.getString("start_date")) {
+                    targetCouple.set("start_date", startDate);
+                }
+                txApp.save(targetCouple);
+
+                currentUser.set("couple", targetCouple.id);
+                txApp.save(currentUser);
+
+                botUser.set("couple", targetCouple.id);
+                txApp.save(botUser);
+
+                resultPayload = {
+                    paired: true,
+                    restored: true,
+                    couple: serializeBotCouple(targetCouple),
+                    partner: serializeBotPartner(botUser),
+                };
+                return;
+            }
+
+            // 新建人机伴侣
+            const usersCollection = txApp.findCollectionByNameOrId("users");
+            const botUser = new Record(usersCollection);
+            const botPassword = randomString(28);
+            botUser.set("email", `bot_${auth.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}@bot.local`);
+            botUser.set("password", botPassword);
+            botUser.set("passwordConfirm", botPassword);
+            botUser.set("verified", true);
+            botUser.set("nickname", botNickname);
+            if (botAvatarKey) {
+                botUser.set("avatar_key", botAvatarKey);
+            }
+            botUser.set("is_bot", true);
+            txApp.save(botUser);
+
+            let targetCouple = reusableCouple;
+            if (!targetCouple) {
+                const couplesCollection = txApp.findCollectionByNameOrId("couples");
+                targetCouple = new Record(couplesCollection);
+            }
+            targetCouple.set("user_a", auth.id);
+            targetCouple.set("user_b", botUser.id);
+            targetCouple.set("invite_code", "");
+            targetCouple.set("invite_expires", "");
+            targetCouple.set("start_date", startDate);
+            targetCouple.set("is_bot_partner", true);
+            txApp.save(targetCouple);
+
+            currentUser.set("couple", targetCouple.id);
+            txApp.save(currentUser);
+
+            botUser.set("couple", targetCouple.id);
+            txApp.save(botUser);
+
+            resultPayload = {
+                paired: true,
+                restored: false,
+                couple: serializeBotCouple(targetCouple),
+                partner: serializeBotPartner(botUser),
+            };
+        });
+
+        if (errorMessage) {
+            return e.badRequestError(errorMessage, null);
+        }
+        return e.json(200, resultPayload);
+    } catch (err) {
+        $app.logger().error("POST /api/couple/pair-bot failed", "error", String(err));
+        return e.internalServerError("人机配对失败，请稍后重试", null);
+    }
+}, $apis.requireAuth());
+
+// POST /api/couple/update-bot
+// 修改人机伴侣的昵称与头像
+routerAdd("POST", "/api/couple/update-bot", (e) => {
+    const auth = e.auth;
+    if (!auth) {
+        return e.unauthorizedError("请先登录", null);
+    }
+
+    const coupleId = auth.getString("couple");
+    if (!coupleId) {
+        return e.badRequestError("尚未绑定伴侣", null);
+    }
+
+    const body = e.requestInfo().body || {};
+    const hasNickname = Object.prototype.hasOwnProperty.call(body, "nickname");
+    const hasAvatarKey = Object.prototype.hasOwnProperty.call(body, "avatar_key");
+
+    try {
+        const coupleRecord = $app.findRecordById("couples", coupleId);
+        if (!coupleRecord.getBool("is_bot_partner")) {
+            return e.badRequestError("当前伴侣不是人机，无法直接修改", null);
+        }
+
+        const userA = coupleRecord.getString("user_a");
+        const userB = coupleRecord.getString("user_b");
+        const botId = userA === auth.id ? userB : userA;
+        if (!botId) {
+            return e.badRequestError("未找到人机伴侣记录", null);
+        }
+
+        const botUser = $app.findRecordById("users", botId);
+        if (hasNickname) {
+            const nickname = String(body.nickname || "").trim().slice(0, 40);
+            if (!nickname) {
+                return e.badRequestError("人机昵称不能为空", null);
+            }
+            botUser.set("nickname", nickname);
+        }
+        if (hasAvatarKey) {
+            botUser.set("avatar_key", String(body.avatar_key || "").trim().slice(0, 255));
+        }
+        $app.save(botUser);
+
+        return e.json(200, {
+            partner: {
+                id: botUser.id,
+                nickname: botUser.getString("nickname"),
+                email: botUser.getString("email"),
+                avatar: botUser.getString("avatar"),
+                avatar_key: botUser.getString("avatar_key"),
+                birthday: botUser.getString("birthday"),
+                birthday_lunar: botUser.getBool("birthday_lunar"),
+                is_bot: botUser.getBool("is_bot"),
+            },
+        });
+    } catch (err) {
+        $app.logger().error("POST /api/couple/update-bot failed", "error", String(err));
+        return e.internalServerError("更新人机信息失败，请稍后重试", null);
+    }
 }, $apis.requireAuth());

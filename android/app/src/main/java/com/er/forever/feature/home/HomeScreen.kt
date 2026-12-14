@@ -33,16 +33,25 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.er.forever.data.repository.AnnouncementItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +91,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,6 +103,7 @@ import com.er.forever.core.model.HomeModuleKey
 import com.er.forever.core.network.dto.ActivityItemDto
 import com.er.forever.core.ui.theme.HOME_CARD_GRADIENTS
 import com.er.forever.core.ui.theme.HomeCardBgType
+import com.er.forever.core.ui.theme.HomeCardBackgroundLayers
 import com.er.forever.core.ui.theme.HomeCardStyle
 import com.er.forever.core.ui.theme.parseColorOrDefault
 import com.er.forever.core.ui.theme.resolveCardTextColors
@@ -110,6 +122,7 @@ import java.time.ZoneOffset
 @Composable
 fun HomeScreen(
     onNavigateTab: (String) -> Unit = {},
+    suppressAnnouncementPopup: Boolean = false,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -120,6 +133,7 @@ fun HomeScreen(
     var editingAnniversary by remember { mutableStateOf<CountdownItem?>(null) }
     var showCreateAnniversary by remember { mutableStateOf(false) }
     var handlingCoupon by remember { mutableStateOf<CouponEntity?>(null) }
+    var showAnnouncementsDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
@@ -160,6 +174,28 @@ fun HomeScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = {
+                        viewModel.refreshAnnouncements()
+                        showAnnouncementsDialog = true
+                    }) {
+                        BadgedBox(
+                            badge = {
+                                if (state.unreadAnnouncementCount > 0) {
+                                    Badge {
+                                        Text(
+                                            text = if (state.unreadAnnouncementCount > 99) "99+" else state.unreadAnnouncementCount.toString()
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = "系统公告",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { viewModel.refresh() },
                         enabled = !state.isRefreshing
@@ -535,6 +571,27 @@ fun HomeScreen(
             }
         )
     }
+
+    state.pendingPopupAnnouncement?.let { popup ->
+        if (!showAnnouncementsDialog && !suppressAnnouncementPopup) {
+            AnnouncementDetailDialog(
+                announcement = popup,
+                isUnread = true,
+                onMarkRead = { viewModel.markAnnouncementRead(popup.id) },
+                onDismiss = { viewModel.dismissAnnouncementPopup(popup.id) }
+            )
+        }
+    }
+
+    if (showAnnouncementsDialog) {
+        AnnouncementsListDialog(
+            announcements = state.announcements,
+            readIds = state.readAnnouncementIds,
+            onMarkRead = { id -> viewModel.markAnnouncementRead(id) },
+            onMarkAllRead = { viewModel.markAllAnnouncementsRead() },
+            onDismiss = { showAnnouncementsDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -592,111 +649,24 @@ private fun TogetherCounterCard(
         defaultTitle = MaterialTheme.colorScheme.onPrimaryContainer,
         defaultSubtitle = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    val bgAlpha = if (cardStyle.effectTransparent) 0.62f else 1f
-    val cardBorderModifier = if (cardStyle.effectGlass) {
-        Modifier.border(
-            width = 1.2.dp,
-            color = Color.White.copy(alpha = 0.45f),
-            shape = MaterialTheme.shapes.extraLarge
-        )
-    } else {
-        Modifier
-    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .then(cardBorderModifier)
             .clip(MaterialTheme.shapes.extraLarge)
             .clickable(onClick = onCycleMode),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = if (cardStyle.effectTransparent) Color.Transparent else MaterialTheme.colorScheme.primaryContainer
+            containerColor = MaterialTheme.colorScheme.primaryContainer
         )
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // 背景层（支持透明与仅对背景生效的模糊）
-            val bgModifier = Modifier
-                .matchParentSize()
-                .graphicsLayer { alpha = bgAlpha }
-                .then(if (cardStyle.effectBlur) Modifier.blur(14.dp) else Modifier)
-
-            when (cardStyle.bgType) {
-                HomeCardBgType.DEFAULT -> {
-                    Box(modifier = bgModifier.background(defaultGradient))
-                }
-                HomeCardBgType.COLOR -> {
-                    val solid = parseColorOrDefault(cardStyle.colorHex, MaterialTheme.colorScheme.primaryContainer)
-                    Box(modifier = bgModifier.background(solid))
-                }
-                HomeCardBgType.GRADIENT -> {
-                    val option = HOME_CARD_GRADIENTS.firstOrNull { it.key == cardStyle.gradientKey }
-                        ?: HOME_CARD_GRADIENTS.first()
-                    Box(
-                        modifier = bgModifier.background(
-                            Brush.linearGradient(colors = option.colors.map { Color(it) })
-                        )
-                    )
-                }
-                HomeCardBgType.IMAGE -> {
-                    val file = cardStyle.imagePath.takeIf { it.isNotBlank() }?.let { File(it) }
-                    if (file != null && file.exists()) {
-                        AsyncImage(
-                            model = file,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = bgModifier
-                        )
-                    } else {
-                        Box(modifier = bgModifier.background(defaultGradient))
-                    }
-                }
-            }
-
-            if (textColors.needsDarkScrim) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(Color.Black.copy(alpha = 0.24f))
-                )
-            } else if (textColors.needsLightScrim) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(Color.White.copy(alpha = 0.24f))
-                )
-            }
-
-            if (cardStyle.effectFrosted) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.30f),
-                                    Color.White.copy(alpha = 0.20f)
-                                )
-                            )
-                        )
-                )
-            }
-
-            if (cardStyle.effectGlass) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.32f),
-                                    Color.White.copy(alpha = 0.05f),
-                                    Color.White.copy(alpha = 0.16f)
-                                )
-                            )
-                        )
-                )
-            }
+            HomeCardBackgroundLayers(
+                style = cardStyle,
+                textColors = textColors,
+                defaultGradient = defaultGradient,
+                shape = MaterialTheme.shapes.extraLarge
+            )
 
             Column(
                 modifier = Modifier
@@ -1685,5 +1655,294 @@ private fun AnniversaryEditorDialog(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+}
+
+@Composable
+private fun AnnouncementDetailDialog(
+    announcement: AnnouncementItem,
+    isUnread: Boolean,
+    onMarkRead: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var previewImageUrl by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "系统公告",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = announcement.title.ifBlank { "最新通知" },
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (announcement.imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = announcement.imageUrl,
+                        contentDescription = announcement.title,
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { previewImageUrl = announcement.imageUrl }
+                    )
+                }
+                if (announcement.content.isNotBlank()) {
+                    Text(
+                        text = announcement.content,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (announcement.created.length >= 10) {
+                    Text(
+                        text = "发布于 ${announcement.created.take(10)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (isUnread) {
+                Button(onClick = onMarkRead) {
+                    Text("已读")
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text("关闭")
+                }
+            }
+        },
+        dismissButton = {
+            if (isUnread) {
+                TextButton(onClick = onDismiss) {
+                    Text("稍后再看")
+                }
+            }
+        }
+    )
+
+    previewImageUrl?.let { url ->
+        AnnouncementImagePreviewDialog(
+            imageUrl = url,
+            onDismiss = { previewImageUrl = null }
+        )
+    }
+}
+
+@Composable
+private fun AnnouncementImagePreviewDialog(
+    imageUrl: String,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.94f))
+                .clickable { onDismiss() }
+        ) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = "公告大图",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "关闭",
+                    tint = Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnnouncementsListDialog(
+    announcements: List<AnnouncementItem>,
+    readIds: Set<String>,
+    onMarkRead: (String) -> Unit,
+    onMarkAllRead: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedTab by remember { mutableStateOf(0) } // 0: 未读, 1: 历史
+    var selectedAnnouncement by remember { mutableStateOf<AnnouncementItem?>(null) }
+    val unreadList = remember(announcements, readIds) { announcements.filter { it.id !in readIds } }
+    val historyList = remember(announcements, readIds) { announcements.filter { it.id in readIds } }
+    val displayList = if (selectedTab == 0) unreadList else historyList
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("系统通知", style = MaterialTheme.typography.titleMedium)
+                if (unreadList.isNotEmpty()) {
+                    TextButton(onClick = onMarkAllRead) {
+                        Text("一键全部已读")
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text("未读 (${unreadList.size})") }
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text("历史 (${historyList.size})") }
+                    )
+                }
+
+                if (displayList.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (selectedTab == 0) "暂无未读公告" else "暂无历史公告",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(displayList, key = { it.id }) { item ->
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(96.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { selectedAnnouncement = item }
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.title.ifBlank { "系统公告" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (item.created.length >= 10) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = item.created.take(10),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val previewText = item.content.ifBlank {
+                                            if (item.imageUrl.isNotBlank()) "[图片公告]" else "点击查看详情"
+                                        }
+                                        Text(
+                                            text = previewText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (item.imageUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = item.imageUrl,
+                                                contentDescription = item.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭")
+            }
+        }
+    )
+
+    selectedAnnouncement?.let { detail ->
+        val isUnread = detail.id !in readIds
+        AnnouncementDetailDialog(
+            announcement = detail,
+            isUnread = isUnread,
+            onMarkRead = {
+                onMarkRead(detail.id)
+                selectedAnnouncement = null
+            },
+            onDismiss = { selectedAnnouncement = null }
+        )
     }
 }

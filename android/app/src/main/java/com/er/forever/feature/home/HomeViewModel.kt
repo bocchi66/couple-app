@@ -12,6 +12,7 @@ import com.er.forever.core.ui.theme.HomeCardStyle
 import com.er.forever.core.util.AvatarUtils
 import com.er.forever.core.util.CountdownItem
 import com.er.forever.core.util.DateCalculator
+import com.er.forever.data.repository.AnnouncementItem
 import com.er.forever.data.repository.AuthRepository
 import com.er.forever.data.repository.HomeRepository
 import com.er.forever.data.repository.HouseRepository
@@ -58,6 +59,10 @@ data class HomeUiState(
     val countdowns: List<CountdownItem> = emptyList(),
     val pendingFulfillCoupons: List<CouponEntity> = emptyList(),
     val recentActivities: List<ActivityItemDto> = emptyList(),
+    val announcements: List<AnnouncementItem> = emptyList(),
+    val readAnnouncementIds: Set<String> = emptySet(),
+    val unreadAnnouncementCount: Int = 0,
+    val pendingPopupAnnouncement: AnnouncementItem? = null,
     val isRefreshing: Boolean = false,
     val isSaving: Boolean = false,
     val message: String? = null,
@@ -81,6 +86,8 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val controlState = MutableStateFlow(HomeControlState())
+    private val announcementsFlow = MutableStateFlow<List<AnnouncementItem>>(emptyList())
+    private val dismissedPopupIdsFlow = MutableStateFlow<Set<String>>(emptySet())
 
     private data class HomeUsersSummary(
         val selfId: String,
@@ -89,7 +96,8 @@ class HomeViewModel @Inject constructor(
         val selfAvatarUrl: String?,
         val partnerAvatarUrl: String?,
         val homeCardStyle: HomeCardStyle,
-        val homeLayout: List<HomeModuleConfig>
+        val homeLayout: List<HomeModuleConfig>,
+        val readAnnouncementIds: Set<String>
     )
 
     private val userSummaryFlow = combine(
@@ -114,7 +122,8 @@ class HomeViewModel @Inject constructor(
                 avatarKey = partnerUser?.avatarKey.orEmpty()
             ),
             homeCardStyle = session.homeCardStyle,
-            homeLayout = PersonalizationDefaults.decodeHomeLayout(session.homeLayoutJson)
+            homeLayout = PersonalizationDefaults.decodeHomeLayout(session.homeLayoutJson),
+            readAnnouncementIds = session.readAnnouncementIds
         )
     }
 
@@ -188,19 +197,28 @@ class HomeViewModel @Inject constructor(
             partnerMood = partnerMood,
             moodsByDate = moodsByDate,
             countdowns = sortedCountdowns,
-            pendingFulfillCoupons = pendingCoupons
+            pendingFulfillCoupons = pendingCoupons,
+            readAnnouncementIds = users.readAnnouncementIds
         )
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
         dataFlow,
         homeRepository.recentActivitiesFlow,
+        announcementsFlow,
+        dismissedPopupIdsFlow,
         controlState
-    ) { data, recentActivities, ctrl ->
+    ) { data, recentActivities, announcements, dismissedIds, ctrl ->
+        val unread = announcements.filter { it.id !in data.readAnnouncementIds }
+        val latest = announcements.firstOrNull()
+        val popup = latest?.takeIf { it.id !in data.readAnnouncementIds && it.id !in dismissedIds }
         data.copy(
             counterMode = ctrl.counterMode,
             selectedMoodMonth = ctrl.selectedMoodMonth,
             recentActivities = recentActivities,
+            announcements = announcements,
+            unreadAnnouncementCount = unread.size,
+            pendingPopupAnnouncement = popup,
             isRefreshing = ctrl.isRefreshing,
             isSaving = ctrl.isSaving,
             message = ctrl.message,
@@ -255,6 +273,7 @@ class HomeViewModel @Inject constructor(
     fun refresh() {
         viewModelScope.launch {
             controlState.update { it.copy(isRefreshing = true, errorMessage = null) }
+            launch { refreshAnnouncements() }
             homeRepository.refreshHomeData()
                 .onSuccess {
                     controlState.update { it.copy(isRefreshing = false) }
@@ -268,6 +287,34 @@ class HomeViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    fun refreshAnnouncements() {
+        viewModelScope.launch {
+            homeRepository.fetchAnnouncements()
+                .onSuccess { list -> announcementsFlow.value = list }
+        }
+    }
+
+    fun markAnnouncementRead(id: String) {
+        dismissedPopupIdsFlow.update { it + id }
+        viewModelScope.launch {
+            homeRepository.markAnnouncementsRead(listOf(id))
+        }
+    }
+
+    fun markAllAnnouncementsRead() {
+        val ids = announcementsFlow.value.map { it.id }
+        if (ids.isEmpty()) return
+        dismissedPopupIdsFlow.update { it + ids }
+        viewModelScope.launch {
+            homeRepository.markAnnouncementsRead(ids)
+            controlState.update { it.copy(message = "已将全部公告设为已读") }
+        }
+    }
+
+    fun dismissAnnouncementPopup(id: String) {
+        dismissedPopupIdsFlow.update { it + id }
     }
 
     fun updateStartDate(startDate: String) {

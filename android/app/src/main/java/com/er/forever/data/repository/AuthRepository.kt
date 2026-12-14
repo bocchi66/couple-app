@@ -20,13 +20,17 @@ import com.er.forever.core.network.dto.CoupleMeResponse
 import com.er.forever.core.network.dto.InviteResponse
 import com.er.forever.core.network.dto.JoinCoupleRequest
 import com.er.forever.core.network.dto.LoginRequest
+import com.er.forever.core.network.dto.PairBotRequest
 import com.er.forever.core.network.dto.RegisterWithCodeRequest
 import com.er.forever.core.network.dto.SendEmailCodeRequest
+import com.er.forever.core.network.dto.UpdateBotRequest
 import com.er.forever.core.network.dto.UpdateCustomTagsRequest
 import com.er.forever.core.network.dto.UpdateHomeTitleRequest
 import com.er.forever.core.network.dto.UpdateProfileRequest
+import com.er.forever.core.network.dto.UploadSignRequest
 import com.er.forever.core.network.dto.UserDto
 import com.er.forever.core.util.AvatarUtils
+import com.er.forever.core.util.ImageUploadUtils
 import com.er.forever.widget.WidgetSnapshotStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -35,14 +39,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Singleton
 class AuthRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val api: PocketBaseApi,
+    @Named("plain") private val plainOkHttpClient: OkHttpClient,
     private val sessionManager: SessionManager,
     private val coupleDao: CoupleDao,
     private val homeDao: HomeDao,
@@ -190,6 +197,7 @@ class AuthRepository @Inject constructor(
                 inviteExpires = couple.inviteExpires,
                 paired = pairedFallback ?: (couple.userA.isNotBlank() && couple.userB.isNotBlank()),
                 homeTitle = couple.homeTitle,
+                isBotPartner = couple.isBotPartner,
                 customMoodsJson = PersonalizationDefaults.encodeCustomMoods(couple.customMoods),
                 diaryMoodTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryMoodTags),
                 diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
@@ -256,6 +264,68 @@ class AuthRepository @Inject constructor(
         me
     }
 
+    suspend fun pairBot(
+        nickname: String = "",
+        botEmail: String = "",
+        startDate: String = ""
+    ): Result<CoupleMeResponse> = runCatching {
+        val me = api.pairBot(
+            PairBotRequest(
+                nickname = nickname.trim(),
+                avatarKey = "",
+                startDate = startDate.trim(),
+                botEmail = botEmail.trim()
+            )
+        )
+        syncCoupleCache(me)
+        me
+    }
+
+    suspend fun updateBotPartner(
+        nickname: String? = null,
+        avatarUri: Uri? = null
+    ): Result<Unit> = runCatching {
+        val avatarUrl = if (avatarUri != null) uploadBotAvatar(avatarUri) else null
+        val res = api.updateBot(
+            UpdateBotRequest(
+                nickname = nickname?.trim()?.takeIf { it.isNotBlank() },
+                avatarKey = avatarUrl
+            )
+        )
+        val partner = res.partner
+        coupleDao.upsertUsers(
+            listOf(
+                UserEntity(
+                    id = partner.id,
+                    email = partner.email,
+                    nickname = partner.nickname,
+                    avatar = partner.avatar,
+                    avatarKey = partner.avatarKey,
+                    birthday = partner.birthday,
+                    birthdayLunar = partner.birthdayLunar,
+                    isBot = partner.isBot,
+                    isSelf = false
+                )
+            )
+        )
+    }
+
+    private suspend fun uploadBotAvatar(uri: Uri): String {
+        val bytes = withContext(Dispatchers.IO) {
+            AvatarUtils.compressAvatarToJpeg(context, uri)
+        }
+        val sign = api.signUpload(UploadSignRequest(ext = "jpg"))
+        withContext(Dispatchers.IO) {
+            ImageUploadUtils.uploadBytesToPresignedUrl(
+                plainClient = plainOkHttpClient,
+                uploadUrl = sign.uploadUrl,
+                bytes = bytes,
+                contentType = sign.contentType
+            )
+        }
+        return sign.publicUrl
+    }
+
     private suspend fun clearLocalCoupleData() {
         sessionManager.updateCoupleId("")
         coupleDao.clearCouples()
@@ -310,6 +380,7 @@ class AuthRepository @Inject constructor(
                         avatarKey = partner.avatarKey,
                         birthday = partner.birthday,
                         birthdayLunar = partner.birthdayLunar,
+                        isBot = partner.isBot,
                         isSelf = false
                     )
                 )

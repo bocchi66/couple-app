@@ -337,7 +337,7 @@ class HouseRepository @Inject constructor(
         var photoUrl = ""
         if (photoUri != null) {
             val bytes = withContext(Dispatchers.IO) {
-                ImageUploadUtils.compressDiaryImageToJpeg(context, photoUri)
+                ImageUploadUtils.prepareImageBytesForUpload(context, photoUri)
             }
             val sign = api.signUpload(UploadSignRequest(ext = "jpg"))
             withContext(Dispatchers.IO) {

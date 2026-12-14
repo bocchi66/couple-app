@@ -4,14 +4,21 @@ import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import {
   fetchRecentActivities,
   listAnniversaries,
+  listAnnouncements,
   listMoodsByMonth,
 } from '@/api/home'
+import AnnouncementModal from '@/components/AnnouncementModal.vue'
 import AnniversaryModal, { type MilestoneDraft } from '@/components/AnniversaryModal.vue'
 import MoodCheckinModal from '@/components/MoodCheckinModal.vue'
 import UnpairedGateCard from '@/components/UnpairedGateCard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
-import type { AnniversaryRecord, MoodRecord, RecentActivityItem } from '@/types/api'
+import type {
+  AnnouncementRecord,
+  AnniversaryRecord,
+  MoodRecord,
+  RecentActivityItem,
+} from '@/types/api'
 import {
   calcAnniversaryCountdown,
   calcTogetherDuration,
@@ -31,7 +38,9 @@ const themeStore = useThemeStore()
 const nowRef = ref<Date>(new Date())
 let tickTimer: ReturnType<typeof setInterval> | null = null
 
+const COUNTER_HINT_SEEN_KEY = 'er_counter_hint_seen'
 const counterMode = ref<'days' | 'ymd' | 'live'>('days')
+const hasSwitchedCounter = ref<boolean>(uni.getStorageSync(COUNTER_HINT_SEEN_KEY) === '1')
 const refreshing = ref(false)
 const anniversaries = ref<AnniversaryRecord[]>([])
 const monthMoods = ref<MoodRecord[]>([])
@@ -45,6 +54,69 @@ const showAnniversaryModal = ref(false)
 const editingAnniversary = ref<AnniversaryRecord | null>(null)
 const editingMilestone = ref<MilestoneDraft | null>(null)
 const showMoodModal = ref(false)
+
+const READ_ANNOUNCEMENTS_KEY = 'er_read_announcement_ids'
+function loadReadAnnouncementIds(): string[] {
+  try {
+    const raw = uni.getStorageSync(READ_ANNOUNCEMENTS_KEY)
+    if (!raw) return []
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    return []
+  }
+}
+const announcements = ref<AnnouncementRecord[]>([])
+const readAnnouncementIds = ref<string[]>(loadReadAnnouncementIds())
+const showAnnouncementModal = ref(false)
+const announcementModalMode = ref<'latest' | 'list'>('list')
+const autoPromptedAnnouncementId = ref('')
+
+const unreadAnnouncements = computed(() => {
+  const readSet = new Set(readAnnouncementIds.value)
+  return announcements.value.filter((a) => !readSet.has(a.id))
+})
+
+function persistReadAnnouncementIds(ids: string[]) {
+  readAnnouncementIds.value = ids
+  uni.setStorageSync(READ_ANNOUNCEMENTS_KEY, JSON.stringify(ids))
+}
+
+function handleMarkAnnouncementRead(id: string) {
+  if (!readAnnouncementIds.value.includes(id)) {
+    persistReadAnnouncementIds([...readAnnouncementIds.value, id])
+  }
+}
+
+function handleMarkAllAnnouncementsRead() {
+  const merged = Array.from(
+    new Set([...readAnnouncementIds.value, ...announcements.value.map((a) => a.id)])
+  )
+  persistReadAnnouncementIds(merged)
+}
+
+async function loadAnnouncements(autoPrompt = false) {
+  try {
+    const res = await listAnnouncements()
+    announcements.value = res.items || []
+    if (autoPrompt) {
+      const latest = unreadAnnouncements.value[0]
+      if (latest && autoPromptedAnnouncementId.value !== latest.id && !showAnnouncementModal.value) {
+        autoPromptedAnnouncementId.value = latest.id
+        announcementModalMode.value = 'latest'
+        showAnnouncementModal.value = true
+      }
+    }
+  } catch {
+    // 忽略公告拉取失败
+  }
+}
+
+function openAnnouncementsCenter() {
+  announcementModalMode.value = 'list'
+  showAnnouncementModal.value = true
+  loadAnnouncements(false)
+}
 
 const HIDDEN_MILESTONES_KEY = 'er_hidden_milestones'
 function loadHiddenMilestones(): string[] {
@@ -86,6 +158,10 @@ const counterHeadline = computed(() => {
 })
 
 function cycleCounterMode() {
+  if (!hasSwitchedCounter.value) {
+    hasSwitchedCounter.value = true
+    uni.setStorageSync(COUNTER_HINT_SEEN_KEY, '1')
+  }
   if (counterMode.value === 'days') counterMode.value = 'ymd'
   else if (counterMode.value === 'ymd') counterMode.value = 'live'
   else counterMode.value = 'days'
@@ -154,6 +230,7 @@ const sortedAnniversaries = computed<DisplayAnniversaryEntry[]>(() => {
           pinned: false,
           isMilestone: true,
           rawItem: null,
+          nextSolarDateStr: ms.nextSolarDateStr,
         }))
     : []
 
@@ -280,9 +357,14 @@ async function loadActivities() {
   activities.value = res.items || []
 }
 
-async function loadAllHomeData() {
+async function loadAllHomeData(autoPromptAnnouncements = false) {
   if (!authStore.isPaired) return
-  await Promise.allSettled([loadAnniversaries(), loadMoods(), loadActivities()])
+  await Promise.allSettled([
+    loadAnniversaries(),
+    loadMoods(),
+    loadActivities(),
+    loadAnnouncements(autoPromptAnnouncements),
+  ])
 }
 
 async function handleManualRefresh() {
@@ -302,7 +384,9 @@ onShow(() => {
   if (!allowed) return
   if (authStore.isPaired) {
     startTicker()
-    loadAllHomeData()
+    loadAllHomeData(true)
+  } else if (authStore.isLoggedIn) {
+    loadAnnouncements(true)
   }
 })
 
@@ -421,11 +505,17 @@ function handleActivityTap(item: RecentActivityItem) {
     <UnpairedGateCard v-if="!authStore.isPaired" />
 
     <template v-else>
-      <!-- 1. 顶栏（仅自定义标题 + 右侧刷新图标） -->
+      <!-- 1. 顶栏（自定义标题 + 右侧公告通知与刷新图标） -->
       <view class="top-bar">
         <text class="top-title">{{ authStore.couple?.home_title || '我们俩' }}</text>
-        <view class="refresh-btn" @click="handleManualRefresh">
-          <text class="refresh-icon">{{ refreshing ? '…' : '↻' }}</text>
+        <view class="top-actions">
+          <view class="icon-btn" @click="openAnnouncementsCenter">
+            <text class="icon-char">🔔</text>
+            <view v-if="unreadAnnouncements.length > 0" class="unread-dot" />
+          </view>
+          <view class="icon-btn" @click="handleManualRefresh">
+            <text class="icon-char">{{ refreshing ? '…' : '↻' }}</text>
+          </view>
         </view>
       </view>
 
@@ -452,7 +542,7 @@ function handleActivityTap(item: RecentActivityItem) {
             {{ counterHeadline }}
           </text>
 
-          <text class="mode-hint">点击切换显示格式</text>
+          <text v-if="!hasSwitchedCounter" class="mode-hint">点击切换显示格式</text>
 
           <view @click.stop>
             <picker mode="date" :value="authStore.couple?.start_date || ''" @change="onStartDateChange">
@@ -638,6 +728,15 @@ function handleActivityTap(item: RecentActivityItem) {
       :existing-mood="myTodayMood"
       @saved="loadMoods"
     />
+
+    <AnnouncementModal
+      v-model="showAnnouncementModal"
+      :mode="announcementModalMode"
+      :announcements="announcements"
+      :read-ids="readAnnouncementIds"
+      @mark-read="handleMarkAnnouncementRead"
+      @mark-all-read="handleMarkAllAnnouncementsRead"
+    />
   </view>
 </template>
 
@@ -662,7 +761,14 @@ function handleActivityTap(item: RecentActivityItem) {
   color: var(--er-primary-dark);
 }
 
-.refresh-btn {
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.icon-btn {
+  position: relative;
   width: 64rpx;
   height: 64rpx;
   display: flex;
@@ -671,9 +777,19 @@ function handleActivityTap(item: RecentActivityItem) {
   border-radius: 999rpx;
 }
 
-.refresh-icon {
-  font-size: 38rpx;
+.icon-char {
+  font-size: 34rpx;
   color: var(--er-text-muted);
+}
+
+.unread-dot {
+  position: absolute;
+  top: 10rpx;
+  right: 10rpx;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 999rpx;
+  background-color: #e53935;
 }
 
 .hero-card {

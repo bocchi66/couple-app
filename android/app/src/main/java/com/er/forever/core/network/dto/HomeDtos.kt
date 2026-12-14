@@ -67,3 +67,15 @@ data class UpsertMoodRequest(
     val mood: String,
     val note: String
 )
+
+@Serializable
+data class AnnouncementDto(
+    val id: String,
+    val title: String = "",
+    val content: String = "",
+    val image: String = "",
+    @SerialName("image_url") val imageUrl: String = "",
+    val published: Boolean = false,
+    val created: String = "",
+    val updated: String = ""
+)

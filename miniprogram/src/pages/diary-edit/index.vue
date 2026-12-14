@@ -9,19 +9,21 @@ import {
   normalizeStringArray,
   updateDiary,
 } from '@/api/diary'
-import { uploadImage } from '@/api/upload'
+import { uploadImageWithLiveSupport } from '@/api/upload'
 import EmojiPickerModal from '@/components/EmojiPickerModal.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import type { DiaryVisibility, PinRecord } from '@/types/api'
 import { formatDateOnly } from '@/utils/date'
 import { ensurePageAccess } from '@/utils/guard'
+import { isLivePhotoUrl, stripLiveFragment } from '@/utils/livePhoto'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 
 const editingId = ref('')
-const diaryDate = ref(formatDateOnly(new Date()))
+const todayStr = formatDateOnly(new Date())
+const diaryDate = ref(todayStr)
 const visibility = ref<DiaryVisibility>('couple')
 const mood = ref('开心')
 const weather = ref('晴')
@@ -125,14 +127,14 @@ function handleChooseImages() {
 
   uni.chooseImage({
     count: remain,
-    sizeType: ['compressed'],
+    sizeType: ['original', 'compressed'],
     success: async (res) => {
       const paths = res.tempFilePaths || []
       if (paths.length === 0) return
       uploading.value = true
       try {
         for (const p of paths) {
-          const uploaded = await uploadImage(p)
+          const uploaded = await uploadImageWithLiveSupport(p)
           images.value = [...images.value, uploaded.publicUrl]
         }
       } catch (err) {
@@ -150,7 +152,8 @@ function removeImage(idx: number) {
 }
 
 function previewImage(url: string) {
-  uni.previewImage({ urls: images.value, current: url })
+  const cleanUrls = images.value.map((u) => stripLiveFragment(u))
+  uni.previewImage({ urls: cleanUrls, current: stripLiveFragment(url) })
 }
 
 async function handleSubmit() {
@@ -220,7 +223,7 @@ async function handleSubmit() {
   <view class="er-page edit-page" :style="themeStore.themeStyleVars">
     <view class="er-card form-card">
       <view class="row-between">
-        <picker mode="date" :value="diaryDate" @change="onDateChange">
+        <picker mode="date" :value="diaryDate" :end="todayStr" @change="onDateChange">
           <view class="meta-pill">
             <text class="meta-text">📅 {{ diaryDate }} ›</text>
           </view>
@@ -290,7 +293,10 @@ async function handleSubmit() {
         <text class="tag-label">照片（{{ images.length }}/9）</text>
         <view class="photo-grid">
           <view v-for="(img, idx) in images" :key="img" class="photo-slot">
-            <image class="slot-img" :src="img" mode="aspectFill" @click="previewImage(img)" />
+            <image class="slot-img" :src="stripLiveFragment(img)" mode="aspectFill" @click="previewImage(img)" />
+            <view v-if="isLivePhotoUrl(img)" class="live-badge">
+              <text class="live-badge-text">LIVE</text>
+            </view>
             <view class="slot-del" @click.stop="removeImage(idx)">
               <text class="slot-del-x">×</text>
             </view>
@@ -477,6 +483,21 @@ async function handleSubmit() {
   width: 100%;
   height: 100%;
   border-radius: 18rpx;
+}
+
+.live-badge {
+  position: absolute;
+  left: 8rpx;
+  bottom: 8rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background-color: rgba(0, 0, 0, 0.58);
+}
+
+.live-badge-text {
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #ffffff;
 }
 
 .slot-del {

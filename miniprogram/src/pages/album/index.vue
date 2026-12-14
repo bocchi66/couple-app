@@ -2,24 +2,31 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { listDiaries, listPins, normalizeStringArray } from '@/api/diary'
+import LivePhotoModal, { type LivePhotoSlideItem } from '@/components/LivePhotoModal.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useMapFocusStore } from '@/stores/mapFocus'
 import { useThemeStore } from '@/stores/theme'
 import { ensurePageAccess } from '@/utils/guard'
+import { isLivePhotoUrl, stripLiveFragment } from '@/utils/livePhoto'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
+const mapFocusStore = useMapFocusStore()
 
 type SourceFilter = 'all' | 'diary' | 'pin'
 
-interface PhotoItem {
-  url: string
+interface PhotoItem extends LivePhotoSlideItem {
   source: 'diary' | 'pin'
+  sourceId: string
   date: string
 }
 
 const sourceFilter = ref<SourceFilter>('all')
 const allPhotos = ref<PhotoItem[]>([])
 const loading = ref(false)
+
+const showLiveModal = ref(false)
+const liveModalIndex = ref(0)
 
 async function loadPhotos() {
   if (!authStore.isPaired) return
@@ -32,8 +39,16 @@ async function loadPhotos() {
       for (const d of dRes.value.items || []) {
         const imgs = normalizeStringArray(d.images)
         const dateStr = (d.diary_date || d.created || '').slice(0, 10)
+        const meta = [d.mood, d.weather].filter(Boolean).join(' · ')
         for (const url of imgs) {
-          collected.push({ url, source: 'diary', date: dateStr })
+          collected.push({
+            url,
+            source: 'diary',
+            sourceId: d.id,
+            date: dateStr,
+            title: meta || '双人日记',
+            snippet: d.content || '',
+          })
         }
       }
     }
@@ -43,7 +58,14 @@ async function loadPhotos() {
         const imgs = normalizeStringArray(p.images)
         const dateStr = (p.visited_at || p.created || '').slice(0, 10)
         for (const url of imgs) {
-          collected.push({ url, source: 'pin', date: dateStr })
+          collected.push({
+            url,
+            source: 'pin',
+            sourceId: p.id,
+            date: dateStr,
+            title: p.city ? `${p.name}（${p.city}）` : p.name,
+            snippet: p.review || p.address || '',
+          })
         }
       }
     }
@@ -62,21 +84,21 @@ const filteredPhotos = computed(() => {
 
 interface PhotoGroup {
   label: string
-  urls: string[]
+  items: Array<{ item: PhotoItem; globalIndex: number }>
 }
 
 const groupedPhotos = computed<PhotoGroup[]>(() => {
-  const map = new Map<string, string[]>()
-  for (const item of filteredPhotos.value) {
+  const map = new Map<string, Array<{ item: PhotoItem; globalIndex: number }>>()
+  filteredPhotos.value.forEach((item, idx) => {
     const m = /^(\d{4})-(\d{2})/.exec(item.date)
     const label = m ? `${m[1]}年${Number(m[2])}月` : '更早'
     const list = map.get(label) || []
-    list.push(item.url)
+    list.push({ item, globalIndex: idx })
     map.set(label, list)
-  }
-  return Array.from(map.entries()).map(([label, urls]) => ({
+  })
+  return Array.from(map.entries()).map(([label, items]) => ({
     label,
-    urls,
+    items,
   }))
 })
 
@@ -86,9 +108,18 @@ onShow(() => {
   loadPhotos()
 })
 
-function previewPhoto(url: string) {
-  const urls = filteredPhotos.value.map((p) => p.url)
-  uni.previewImage({ urls, current: url })
+function previewPhoto(globalIndex: number) {
+  liveModalIndex.value = globalIndex
+  showLiveModal.value = true
+}
+
+function handleJumpToSource(item: LivePhotoSlideItem) {
+  if (!item.sourceId) return
+  if (item.source === 'pin') {
+    mapFocusStore.focusPin(item.sourceId)
+  } else if (item.source === 'diary') {
+    mapFocusStore.focusDiary(item.sourceId)
+  }
 }
 </script>
 
@@ -120,19 +151,33 @@ function previewPhoto(url: string) {
 
     <view v-else class="groups-col">
       <view v-for="group in groupedPhotos" :key="group.label" class="group-block">
-        <text class="group-title">{{ group.label }} ({{ group.urls.length }} 张)</text>
+        <text class="group-title">{{ group.label }} ({{ group.items.length }} 张)</text>
         <view class="photo-grid">
-          <image
-            v-for="(url, idx) in group.urls"
-            :key="`${group.label}_${idx}`"
-            class="photo-tile"
-            :src="url"
-            mode="aspectFill"
-            @click="previewPhoto(url)"
-          />
+          <view
+            v-for="entry in group.items"
+            :key="`${group.label}_${entry.globalIndex}`"
+            class="photo-tile-wrap"
+            @click="previewPhoto(entry.globalIndex)"
+          >
+            <image
+              class="photo-tile"
+              :src="stripLiveFragment(entry.item.url)"
+              mode="aspectFill"
+            />
+            <view v-if="isLivePhotoUrl(entry.item.url)" class="live-badge">
+              <text class="live-badge-text">LIVE</text>
+            </view>
+          </view>
         </view>
       </view>
     </view>
+
+    <LivePhotoModal
+      v-model="showLiveModal"
+      :items="filteredPhotos"
+      :initial-index="liveModalIndex"
+      @jump="handleJumpToSource"
+    />
   </view>
 </template>
 
@@ -206,9 +251,31 @@ function previewPhoto(url: string) {
   gap: 12rpx;
 }
 
-.photo-tile {
+.photo-tile-wrap {
+  position: relative;
   width: 100%;
   height: 214rpx;
   border-radius: 20rpx;
+  overflow: hidden;
+}
+
+.photo-tile {
+  width: 100%;
+  height: 100%;
+}
+
+.live-badge {
+  position: absolute;
+  right: 8rpx;
+  bottom: 8rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background-color: rgba(0, 0, 0, 0.58);
+}
+
+.live-badge-text {
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #ffffff;
 }
 </style>

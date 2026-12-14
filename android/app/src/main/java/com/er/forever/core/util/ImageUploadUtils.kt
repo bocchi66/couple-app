@@ -12,7 +12,51 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+data class PreparedMediaUpload(
+    val coverBytes: ByteArray,
+    val liveVideoBytes: ByteArray?
+)
+
 object ImageUploadUtils {
+
+    /**
+     * 准备待上传媒体：
+     * - 封面始终压缩为轻量的 JPEG，兼容对象存储“图片瘦身/CDN 压缩”；
+     * - 若检测到 Motion Photo 实况照片，同步提取尾部完整 MP4 视频流，由调用方单独上传并通过 #live= 关联。
+     */
+    fun prepareMediaForUpload(
+        context: Context,
+        uri: Uri,
+        maxLongEdge: Int = 2048,
+        quality: Int = 85
+    ): PreparedMediaUpload {
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        val liveMp4 = if (rawBytes != null && rawBytes.size <= 40 * 1024 * 1024) {
+            MotionPhotoUtils.extractMp4Bytes(rawBytes)
+        } else {
+            null
+        }
+        val coverBytes = compressDiaryImageToJpeg(context, uri, maxLongEdge = maxLongEdge, quality = quality)
+        return PreparedMediaUpload(coverBytes = coverBytes, liveVideoBytes = liveMp4)
+    }
+
+    /**
+     * 读取并准备待上传图片字节：
+     * 如果是 Motion Photo（实况/动态照片），直接保留原始 JPEG 字节以防压缩破坏尾部内嵌 MP4；
+     * 否则按正常流程缩放并压缩为 JPEG。
+     */
+    fun prepareImageBytesForUpload(
+        context: Context,
+        uri: Uri,
+        maxLongEdge: Int = 2048,
+        quality: Int = 85
+    ): ByteArray {
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (rawBytes != null && rawBytes.size <= 40 * 1024 * 1024 && MotionPhotoUtils.isMotionPhoto(rawBytes)) {
+            return rawBytes
+        }
+        return compressDiaryImageToJpeg(context, uri, maxLongEdge = maxLongEdge, quality = quality)
+    }
 
     fun compressDiaryImageToJpeg(
         context: Context,

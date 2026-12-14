@@ -17,6 +17,7 @@ import com.er.forever.core.network.dto.CreateDiaryRequest
 import com.er.forever.core.network.dto.UpdateDiaryRequest
 import com.er.forever.core.network.dto.UploadSignRequest
 import com.er.forever.core.util.ImageUploadUtils
+import com.er.forever.core.util.MotionPhotoUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -89,6 +90,10 @@ class DiaryRepository @Inject constructor(
                     diary = dto.diary,
                     author = dto.author,
                     content = dto.content,
+                    imagesJson = json.encodeToString(
+                        ListSerializer(String.serializer()),
+                        dto.images.orEmpty()
+                    ),
                     created = dto.created
                 )
             }
@@ -114,19 +119,39 @@ class DiaryRepository @Inject constructor(
         val uploadedUrls = mutableListOf<String>()
         imageUris.forEachIndexed { index, uri ->
             onProgress("正在上传第 ${index + 1}/${imageUris.size} 张图片...")
-            val bytes = withContext(Dispatchers.IO) {
-                ImageUploadUtils.compressDiaryImageToJpeg(context, uri)
+            val prepared = withContext(Dispatchers.IO) {
+                ImageUploadUtils.prepareMediaForUpload(context, uri)
             }
             val sign = api.signUpload(UploadSignRequest(ext = "jpg"))
             withContext(Dispatchers.IO) {
                 ImageUploadUtils.uploadBytesToPresignedUrl(
                     plainClient = plainOkHttpClient,
                     uploadUrl = sign.uploadUrl,
-                    bytes = bytes,
+                    bytes = prepared.coverBytes,
                     contentType = sign.contentType
                 )
             }
-            uploadedUrls.add(sign.publicUrl)
+            var finalUrl = sign.publicUrl
+            val liveBytes = prepared.liveVideoBytes
+            if (liveBytes != null) {
+                val liveUrl = runCatching {
+                    onProgress("正在上传第 ${index + 1}/${imageUris.size} 张实况视频...")
+                    val videoSign = api.signUpload(UploadSignRequest(ext = "mp4"))
+                    withContext(Dispatchers.IO) {
+                        ImageUploadUtils.uploadBytesToPresignedUrl(
+                            plainClient = plainOkHttpClient,
+                            uploadUrl = videoSign.uploadUrl,
+                            bytes = liveBytes,
+                            contentType = videoSign.contentType
+                        )
+                    }
+                    MotionPhotoUtils.buildLiveImageUrl(sign.publicUrl, videoSign.publicUrl)
+                }.getOrNull()
+                if (!liveUrl.isNullOrBlank()) {
+                    finalUrl = liveUrl
+                }
+            }
+            uploadedUrls.add(finalUrl)
         }
         return uploadedUrls
     }
@@ -239,15 +264,25 @@ class DiaryRepository @Inject constructor(
         diaryDao.deleteDiaryById(id)
     }
 
-    suspend fun addComment(diaryId: String, content: String): Result<Unit> = runCatching {
+    suspend fun addComment(
+        diaryId: String,
+        content: String,
+        imageUris: List<Uri> = emptyList()
+    ): Result<Unit> = runCatching {
         val session = sessionManager.sessionFlow.first()
         val coupleId = resolveCoupleId()
+        val uploadedUrls = if (imageUris.isNotEmpty()) {
+            uploadDiaryImages(imageUris.take(3)) {}
+        } else {
+            emptyList()
+        }
         val created = api.createDiaryComment(
             CreateDiaryCommentRequest(
                 couple = coupleId,
                 diary = diaryId,
                 author = session.userId,
-                content = content.trim()
+                content = content.trim(),
+                images = uploadedUrls
             )
         )
         diaryDao.insertComments(
@@ -258,6 +293,10 @@ class DiaryRepository @Inject constructor(
                     diary = created.diary,
                     author = created.author,
                     content = created.content,
+                    imagesJson = json.encodeToString(
+                        ListSerializer(String.serializer()),
+                        created.images ?: uploadedUrls
+                    ),
                     created = created.created
                 )
             )

@@ -13,7 +13,9 @@ import {
   createCoupleInvite,
   fetchCoupleMe,
   joinCouple,
+  pairBot,
   unbindCouple,
+  updateBotPartner,
   updateCoupleCustomTags,
   updateCoupleHomeTitle,
   updateCoupleStartDate,
@@ -54,6 +56,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => Boolean(token.value && user.value?.id))
   const isPaired = computed(() => paired.value || Boolean(user.value?.couple && couple.value?.user_b))
+  const isBotPartner = computed(() => Boolean(couple.value?.is_bot_partner || partner.value?.is_bot))
   const isWxPlaceholderEmail = computed(() =>
     Boolean(user.value?.is_wx_placeholder_email || /^wx_[a-f0-9]+@wx\.local$/i.test(user.value?.email || ''))
   )
@@ -267,6 +270,37 @@ export const useAuthStore = defineStore('auth', () => {
     uni.reLaunch({ url: '/pages/pairing/index' })
   }
 
+  async function pairWithBot(payload: {
+    nickname?: string
+    start_date?: string
+    bot_email?: string
+  }) {
+    const res = await pairBot(payload)
+    lastSyncAt.value = Date.now()
+    setUnpairedBrowseMode(false)
+    persistCoupleState({
+      paired: res.paired,
+      couple: res.couple,
+      partner: res.partner,
+    })
+    return res
+  }
+
+  async function updateBotProfile(payload: {
+    nickname?: string
+    avatar_key?: string
+  }) {
+    const res = await updateBotPartner(payload)
+    if (res.partner) {
+      persistCoupleState({
+        paired: paired.value,
+        couple: couple.value,
+        partner: res.partner,
+      })
+    }
+    return res
+  }
+
   async function updateMyProfile(
     payload: Partial<Pick<UserRecord, 'nickname' | 'birthday' | 'birthday_lunar' | 'avatar_key'>>
   ) {
@@ -300,6 +334,7 @@ export const useAuthStore = defineStore('auth', () => {
     unpairedBrowseMode,
     isLoggedIn,
     isPaired,
+    isBotPartner,
     isWxPlaceholderEmail,
     setSession,
     clearSession,
@@ -311,6 +346,8 @@ export const useAuthStore = defineStore('auth', () => {
     bindNewEmail,
     createInvite,
     joinWithInvite,
+    pairWithBot,
+    updateBotProfile,
     updateStartDate,
     updateHomeTitle,
     updateCustomTags,

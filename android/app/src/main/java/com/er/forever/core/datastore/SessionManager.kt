@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.er.forever.BuildConfig
 import com.er.forever.core.ui.theme.ErThemeMode
@@ -37,7 +38,8 @@ data class SessionState(
     val amapPrivacyAgreed: Boolean = false,
     val pushEnabled: Boolean = true,
     val homeCardStyle: HomeCardStyle = HomeCardStyle(),
-    val homeLayoutJson: String = ""
+    val homeLayoutJson: String = "",
+    val readAnnouncementIds: Set<String> = emptySet()
 ) {
     val isLoggedIn: Boolean get() = token.isNotBlank() && userId.isNotBlank()
 }
@@ -69,7 +71,8 @@ class SessionManager @Inject constructor(
             amapPrivacyAgreed = prefs[KEY_AMAP_PRIVACY_AGREED] ?: false,
             pushEnabled = prefs[KEY_PUSH_ENABLED] ?: true,
             homeCardStyle = decodeHomeCardStyle(prefs[KEY_HOME_CARD_STYLE]),
-            homeLayoutJson = prefs[KEY_HOME_LAYOUT].orEmpty()
+            homeLayoutJson = prefs[KEY_HOME_LAYOUT].orEmpty(),
+            readAnnouncementIds = prefs[KEY_READ_ANNOUNCEMENT_IDS].orEmpty()
         )
         currentToken = state.token
         currentBaseUrl = state.baseUrl
@@ -149,6 +152,14 @@ class SessionManager @Inject constructor(
         }
     }
 
+    suspend fun markAnnouncementsRead(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        context.sessionDataStore.edit { prefs ->
+            val current = prefs[KEY_READ_ANNOUNCEMENT_IDS].orEmpty()
+            prefs[KEY_READ_ANNOUNCEMENT_IDS] = current + ids
+        }
+    }
+
     suspend fun clearSession() {
         currentToken = ""
         context.sessionDataStore.edit { prefs ->
@@ -173,6 +184,7 @@ class SessionManager @Inject constructor(
         private val KEY_PUSH_ENABLED = booleanPreferencesKey("push_enabled")
         private val KEY_HOME_CARD_STYLE = stringPreferencesKey("home_card_style")
         private val KEY_HOME_LAYOUT = stringPreferencesKey("home_layout")
+        private val KEY_READ_ANNOUNCEMENT_IDS = stringSetPreferencesKey("read_announcement_ids")
         private val styleJson = Json { ignoreUnknownKeys = true }
 
         private fun decodeHomeCardStyle(raw: String?): HomeCardStyle {

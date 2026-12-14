@@ -63,6 +63,7 @@ data class DiaryCommentDto(
     val diary: String = "",
     val author: String = "",
     val content: String = "",
+    val images: List<String>? = emptyList(),
     val created: String = ""
 )
 
@@ -71,7 +72,8 @@ data class CreateDiaryCommentRequest(
     val couple: String,
     val diary: String,
     val author: String,
-    val content: String
+    val content: String,
+    val images: List<String> = emptyList()
 )
 
 @Serializable

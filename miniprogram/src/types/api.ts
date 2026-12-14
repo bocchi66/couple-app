@@ -7,6 +7,7 @@ export interface UserRecord {
   couple: string
   birthday: string
   birthday_lunar: boolean
+  is_bot?: boolean
   wx_openid_bound?: boolean
   is_wx_placeholder_email?: boolean
 }
@@ -31,6 +32,7 @@ export interface PartnerRecord {
   avatar_key: string
   birthday: string
   birthday_lunar: boolean
+  is_bot?: boolean
 }
 
 export interface CoupleRecord {
@@ -41,6 +43,7 @@ export interface CoupleRecord {
   invite_expires: string
   start_date: string
   home_title: string
+  is_bot_partner?: boolean
   custom_moods: unknown[]
   diary_mood_tags: string[]
   diary_weather_tags: string[]
@@ -67,6 +70,10 @@ export interface CoupleJoinResponse {
 
 export interface CoupleUpdateResponse {
   couple: CoupleRecord
+}
+
+export interface UpdateBotResponse {
+  partner: PartnerRecord
 }
 
 export interface RegisterWithCodePayload {
@@ -111,6 +118,17 @@ export interface MoodRecord {
   note: string
 }
 
+export interface AnnouncementRecord {
+  id: string
+  title: string
+  content: string
+  image: string
+  image_url: string
+  published: boolean
+  created: string
+  updated: string
+}
+
 export interface RecentActivityItem {
   id: string
   type: string
@@ -144,6 +162,7 @@ export interface DiaryCommentRecord {
   diary: string
   author: string
   content: string
+  images?: string[]
   created: string
 }
 

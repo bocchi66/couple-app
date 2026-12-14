@@ -106,6 +106,7 @@ class HomeRepository @Inject constructor(
                     inviteExpires = couple.inviteExpires,
                     paired = me.paired,
                     homeTitle = couple.homeTitle,
+                    isBotPartner = couple.isBotPartner,
                     customMoodsJson = PersonalizationDefaults.encodeCustomMoods(couple.customMoods),
                     diaryMoodTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryMoodTags),
                     diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
@@ -123,6 +124,7 @@ class HomeRepository @Inject constructor(
                             avatarKey = partner.avatarKey,
                             birthday = partner.birthday,
                             birthdayLunar = partner.birthdayLunar,
+                            isBot = partner.isBot,
                             isSelf = false
                         )
                     )
@@ -405,4 +407,36 @@ class HomeRepository @Inject constructor(
             )
         )
     }
+
+    suspend fun fetchAnnouncements(): Result<List<AnnouncementItem>> = runCatching {
+        val baseUrl = sessionManager.sessionFlow.first().baseUrl
+        api.listAnnouncements().items.map { dto ->
+            val resolvedImg = dto.imageUrl.trim().ifBlank {
+                if (dto.image.isNotBlank()) {
+                    "${baseUrl}api/files/announcements/${dto.id}/${dto.image}"
+                } else {
+                    ""
+                }
+            }
+            AnnouncementItem(
+                id = dto.id,
+                title = dto.title,
+                content = dto.content,
+                imageUrl = resolvedImg,
+                created = dto.created
+            )
+        }
+    }
+
+    suspend fun markAnnouncementsRead(ids: Collection<String>) {
+        sessionManager.markAnnouncementsRead(ids)
+    }
 }
+
+data class AnnouncementItem(
+    val id: String,
+    val title: String,
+    val content: String,
+    val imageUrl: String,
+    val created: String
+)

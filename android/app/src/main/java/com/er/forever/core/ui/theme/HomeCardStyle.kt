@@ -19,33 +19,34 @@ enum class HomeCardTextColorMode(val label: String) {
 }
 
 @Serializable
+enum class HomeCardEffect(val label: String) {
+    NONE("无"),
+    BLUR("模糊"),
+    FROSTED_GLASS("毛玻璃"),
+    ACRYLIC("亚克力"),
+    MATTE("磨砂")
+}
+
+@Serializable
 data class HomeCardStyle(
     val bgType: HomeCardBgType = HomeCardBgType.DEFAULT,
     val colorHex: String = "#FDE8EC",
     val gradientKey: String = "rose_mist",
     val imagePath: String = "",
     val imageLuminance: Float = 0.5f,
-    val effectBlur: Boolean = false,
-    val effectTransparent: Boolean = false,
-    val effectGlass: Boolean = false,
-    val effectFrosted: Boolean = false,
+    val effect: HomeCardEffect = HomeCardEffect.NONE,
+    val effectIntensity: Float = 0.65f,
     val textColorMode: HomeCardTextColorMode = HomeCardTextColorMode.AUTO,
     val customTextColorHex: String = "#3D2C2E"
 ) {
     fun summaryText(): String {
-        val effects = buildList {
-            if (effectBlur) add("模糊")
-            if (effectTransparent) add("透明")
-            if (effectGlass) add("玻璃")
-            if (effectFrosted) add("磨砂")
-        }
         val base = when (bgType) {
             HomeCardBgType.DEFAULT -> "跟随主题默认"
             HomeCardBgType.IMAGE -> if (imagePath.isNotBlank()) "相册自定义图片" else "相册图片（未选择）"
             HomeCardBgType.COLOR -> "纯色 $colorHex"
             HomeCardBgType.GRADIENT -> HOME_CARD_GRADIENTS.firstOrNull { it.key == gradientKey }?.name ?: "预设渐变"
         }
-        return if (effects.isEmpty()) base else "$base · ${effects.joinToString(" / ")}"
+        return if (effect == HomeCardEffect.NONE) base else "$base · ${effect.label}"
     }
 }
 
@@ -156,10 +157,11 @@ fun resolveCardTextColors(
         HomeCardBgType.IMAGE -> style.imageLuminance.coerceIn(0f, 1f)
     }
 
-    val effectiveLuminance = if (style.effectFrosted) {
-        (rawLuminance * 0.72f + 0.28f).coerceIn(0f, 1f)
-    } else {
-        rawLuminance
+    val effectiveLuminance = when (style.effect) {
+        HomeCardEffect.FROSTED_GLASS -> (rawLuminance * 0.84f + 0.16f * style.effectIntensity).coerceIn(0f, 1f)
+        HomeCardEffect.ACRYLIC -> (rawLuminance * 0.88f + 0.12f * style.effectIntensity).coerceIn(0f, 1f)
+        HomeCardEffect.MATTE -> (rawLuminance * 0.76f + 0.24f * style.effectIntensity).coerceIn(0f, 1f)
+        else -> rawLuminance
     }
 
     val useLightText = effectiveLuminance < 0.56f

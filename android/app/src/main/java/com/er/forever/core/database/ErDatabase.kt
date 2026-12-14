@@ -39,7 +39,7 @@ import com.er.forever.core.database.entity.UserEntity
         CouponEntity::class,
         PinEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class ErDatabase : RoomDatabase() {

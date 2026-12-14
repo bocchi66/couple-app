@@ -93,8 +93,12 @@ export function createDiaryComment(payload: {
   diary: string
   author: string
   content: string
+  images?: string[]
 }) {
-  return http.post<DiaryCommentRecord>('/api/collections/diary_comments/records', payload)
+  return http.post<DiaryCommentRecord>('/api/collections/diary_comments/records', {
+    ...payload,
+    images: payload.images || [],
+  })
 }
 
 export function deleteDiaryComment(id: string) {

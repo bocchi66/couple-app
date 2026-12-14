@@ -1,6 +1,7 @@
 package com.er.forever.core.network
 
 import com.er.forever.core.network.dto.AnniversaryDto
+import com.er.forever.core.network.dto.AnnouncementDto
 import com.er.forever.core.network.dto.AppVersionDto
 import com.er.forever.core.network.dto.AuthResponse
 import com.er.forever.core.network.dto.ChangePasswordResponse
@@ -31,6 +32,7 @@ import com.er.forever.core.network.dto.InviteResponse
 import com.er.forever.core.network.dto.JoinCoupleRequest
 import com.er.forever.core.network.dto.LoginRequest
 import com.er.forever.core.network.dto.MoodDto
+import com.er.forever.core.network.dto.PairBotRequest
 import com.er.forever.core.network.dto.PbListResponse
 import com.er.forever.core.network.dto.PinDto
 import com.er.forever.core.network.dto.PointsLedgerDto
@@ -51,6 +53,8 @@ import com.er.forever.core.network.dto.UnbindCoupleResponse
 import com.er.forever.core.network.dto.SavePinRequest
 import com.er.forever.core.network.dto.TodoDto
 import com.er.forever.core.network.dto.UpdateAnniversaryOrderRequest
+import com.er.forever.core.network.dto.UpdateBotRequest
+import com.er.forever.core.network.dto.UpdateBotResponse
 import com.er.forever.core.network.dto.UpdateCustomTagsRequest
 import com.er.forever.core.network.dto.UpdateCustomTagsResponse
 import com.er.forever.core.network.dto.UpdateHomeTitleRequest
@@ -124,8 +128,21 @@ interface PocketBaseApi {
     @POST("api/couple/unbind")
     suspend fun unbindCouple(): UnbindCoupleResponse
 
+    @POST("api/couple/pair-bot")
+    suspend fun pairBot(@Body body: PairBotRequest): CoupleMeResponse
+
+    @POST("api/couple/update-bot")
+    suspend fun updateBot(@Body body: UpdateBotRequest): UpdateBotResponse
+
     @GET("api/couple/me")
     suspend fun getCoupleMe(): CoupleMeResponse
+
+    @GET("api/collections/announcements/records")
+    suspend fun listAnnouncements(
+        @Query("perPage") perPage: Int = 50,
+        @Query("sort") sort: String = "-created",
+        @Query("filter") filter: String = "published=true"
+    ): PbListResponse<AnnouncementDto>
 
     @POST("api/couple/start-date")
     suspend fun updateStartDate(@Body body: UpdateStartDateRequest): UpdateStartDateResponse

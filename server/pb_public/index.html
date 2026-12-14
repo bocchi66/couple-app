@@ -423,6 +423,37 @@
             white-space: nowrap;
         }
 
+        .mini-qr-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            gap: 10px;
+            padding: 4px 0 2px;
+        }
+
+        .mini-qr-frame {
+            display: inline-flex;
+            padding: 12px;
+            border-radius: 18px;
+            background: #FFFFFF;
+            border: 1px solid var(--border);
+        }
+
+        .mini-qr-img {
+            width: 180px;
+            height: 180px;
+            display: block;
+            border-radius: 10px;
+            object-fit: contain;
+        }
+
+        .mini-qr-tip {
+            margin: 0;
+            font-size: 13px;
+            color: var(--muted);
+        }
+
         /* 微信引导遮罩 */
         .wx-overlay {
             position: fixed;
@@ -560,6 +591,19 @@
                     <a class="btn-secondary" href="https://pan.quark.cn/s/7a4ab00294f4?pwd=5NjA" target="_blank" rel="noopener noreferrer" style="flex: 1; text-decoration: none;">夸克网盘下载</a>
                 </div>
                 <button class="btn-secondary" id="copyBtn" type="button" style="display: none;">复制 APK 下载链接</button>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2 class="section-title">
+                微信小程序
+                <span>无需安装 · 微信扫码</span>
+            </h2>
+            <div class="mini-qr-wrap">
+                <div class="mini-qr-frame">
+                    <img class="mini-qr-img" src="./minicode.png" alt="我们俩微信小程序码" loading="lazy">
+                </div>
+                <p class="mini-qr-tip">微信扫一扫或长按识别，即可体验「我们俩」小程序版</p>
             </div>
         </section>
 

@@ -12,5 +12,6 @@ data class UserEntity(
     val avatarKey: String = "",
     val birthday: String = "",
     val birthdayLunar: Boolean = false,
+    val isBot: Boolean = false,
     val isSelf: Boolean
 )

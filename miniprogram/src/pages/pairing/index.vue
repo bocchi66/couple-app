@@ -4,16 +4,24 @@ import { onShow } from '@dcloudio/uni-app'
 import BindEmailModal from '@/components/BindEmailModal.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
+import { formatDateOnly } from '@/utils/date'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 
+const todayStr = formatDateOnly(new Date())
 const partnerCode = ref('')
 const startDate = ref('')
 const inviteLoading = ref(false)
 const joinLoading = ref(false)
 const refreshLoading = ref(false)
 const showBindEmailModal = ref(false)
+
+const botMode = ref<'create' | 'restore'>('create')
+const botNickname = ref('')
+const botStartDate = ref('')
+const botEmailInput = ref('')
+const botLoading = ref(false)
 
 const myInviteCode = computed(() => authStore.couple?.invite_code || '')
 const myInviteExpires = computed(() => {
@@ -126,6 +134,62 @@ function handleBindSuccess() {
     uni.switchTab({ url: '/pages/home/index' })
   }
 }
+
+function onBotStartDateChange(e: unknown) {
+  const detail = (e as { detail?: { value?: string } })?.detail
+  botStartDate.value = String(detail?.value || '')
+}
+
+async function handlePairBot() {
+  if (botLoading.value) return
+  if (botMode.value === 'restore') {
+    const email = botEmailInput.value.trim()
+    if (!email) {
+      uni.showToast({ title: '请输入已绑定过的人机邮箱地址', icon: 'none' })
+      return
+    }
+    botLoading.value = true
+    try {
+      const res = await authStore.pairWithBot({ bot_email: email })
+      uni.showToast({
+        title: res.restored ? '已恢复原人机与历史数据 💗' : '人机恢复成功 💗',
+        icon: 'none',
+        duration: 2200,
+      })
+      setTimeout(() => {
+        uni.switchTab({ url: '/pages/home/index' })
+      }, 500)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '恢复人机失败'
+      uni.showToast({ title: message, icon: 'none' })
+    } finally {
+      botLoading.value = false
+    }
+    return
+  }
+
+  const nickname = botNickname.value.trim()
+  if (!nickname) {
+    uni.showToast({ title: '请输入人机昵称', icon: 'none' })
+    return
+  }
+  botLoading.value = true
+  try {
+    await authStore.pairWithBot({
+      nickname,
+      start_date: botStartDate.value || undefined,
+    })
+    uni.showToast({ title: '人机配对成功 💗', icon: 'success' })
+    setTimeout(() => {
+      uni.switchTab({ url: '/pages/home/index' })
+    }, 500)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '人机配对失败'
+    uni.showToast({ title: message, icon: 'none' })
+  } finally {
+    botLoading.value = false
+  }
+}
 </script>
 
 <template>
@@ -174,6 +238,60 @@ function handleBindSuccess() {
       <wd-button type="primary" block :loading="joinLoading" @click="handleJoin">
         立即配对
       </wd-button>
+    </view>
+
+    <view class="er-card section-card">
+      <text class="card-title">方式三：设置为人机伴侣（单人体验）</text>
+      <view class="bot-tabs">
+        <view
+          class="bot-tab"
+          :class="{ active: botMode === 'create' }"
+          @click="botMode = 'create'"
+        >
+          <text class="bot-tab-text">新建人机</text>
+        </view>
+        <view
+          class="bot-tab"
+          :class="{ active: botMode === 'restore' }"
+          @click="botMode = 'restore'"
+        >
+          <text class="bot-tab-text">邮箱恢复原人机</text>
+        </view>
+      </view>
+
+      <template v-if="botMode === 'create'">
+        <text class="card-desc">输入人机昵称即可自动配对进入，头像可在配对后前往「我的」页面设置。</text>
+        <input
+          v-model="botNickname"
+          class="er-input"
+          type="text"
+          maxlength="40"
+          placeholder="人机昵称（例如：小机器人）"
+        />
+        <picker mode="date" :value="botStartDate" :end="todayStr" @change="onBotStartDateChange">
+          <view class="er-input picker-row">
+            <text class="picker-label">在一起的日期（可选）</text>
+            <text class="picker-val">{{ botStartDate || '默认今天' }}</text>
+          </view>
+        </picker>
+        <wd-button type="primary" block :loading="botLoading" @click="handlePairBot">
+          创建人机并自动配对进入
+        </wd-button>
+      </template>
+
+      <template v-else>
+        <text class="card-desc">输入此前绑定过并保存的人机邮箱地址，可恢复原人机与全部历史数据。</text>
+        <input
+          v-model="botEmailInput"
+          class="er-input"
+          type="text"
+          maxlength="120"
+          placeholder="已绑定的人机邮箱"
+        />
+        <wd-button type="primary" block :loading="botLoading" @click="handlePairBot">
+          验证邮箱并恢复原人机
+        </wd-button>
+      </template>
     </view>
 
     <view class="footer-links">
@@ -303,5 +421,32 @@ function handleBindSuccess() {
 .footer-sep {
   font-size: 24rpx;
   color: var(--er-border);
+}
+
+.bot-tabs {
+  display: flex;
+  gap: 12rpx;
+}
+
+.bot-tab {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 0;
+  border-radius: 18rpx;
+  background-color: var(--er-bg);
+
+  &.active {
+    background-color: var(--er-pill-bg);
+
+    .bot-tab-text {
+      color: var(--er-primary-dark);
+      font-weight: 600;
+    }
+  }
+}
+
+.bot-tab-text {
+  font-size: 25rpx;
+  color: var(--er-text);
 }
 </style>

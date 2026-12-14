@@ -1,11 +1,13 @@
 package com.er.forever.feature.pairing
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,6 +72,9 @@ fun PairingScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showDatePicker by remember { mutableStateOf(false) }
+    var botRestoreMode by remember { mutableStateOf(false) }
+    var botNickname by remember { mutableStateOf("小机器人") }
+    var botEmailInput by remember { mutableStateOf("") }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -268,6 +273,110 @@ fun PairingScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+
+            // 卡片 3：设置为人机伴侣（单人模式）
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "或：设置为人机伴侣（单人体验）",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(false to "新建人机", true to "邮箱恢复原人机").forEach { (isRestore, label) ->
+                            val selected = botRestoreMode == isRestore
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    .clickable { botRestoreMode = isRestore },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    if (!botRestoreMode) {
+                        Text(
+                            text = "输入人机昵称即可自动配对进入，头像可在配对后前往「我的」页面设置。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = botNickname,
+                            onValueChange = { botNickname = it.take(40) },
+                            label = { Text("人机昵称") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.pairWithBot(
+                                    nickname = botNickname,
+                                    botEmail = "",
+                                    onPaired = onPairedSuccess
+                                )
+                            },
+                            enabled = !state.isLoading && botNickname.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Text("创建人机并自动配对进入")
+                        }
+                    } else {
+                        Text(
+                            text = "输入此前绑定过并保存的人机邮箱地址，可恢复原人机与全部历史数据。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = botEmailInput,
+                            onValueChange = { botEmailInput = it.trim() },
+                            label = { Text("已绑定的人机邮箱") },
+                            placeholder = { Text("例如 bot_xxx@bot.local") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.pairWithBot(
+                                    nickname = "",
+                                    botEmail = botEmailInput,
+                                    onPaired = onPairedSuccess
+                                )
+                            },
+                            enabled = !state.isLoading && botEmailInput.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Text("验证邮箱并恢复原人机")
+                        }
+                    }
+                }
+            }
 
             OutlinedButton(
                 onClick = onSkipPairing,

@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -44,6 +47,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -53,6 +58,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -62,6 +68,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,8 +88,17 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.er.forever.core.ui.component.LiveAwareAsyncImage
+import com.er.forever.core.ui.component.LiveAwareLocalImage
+import com.er.forever.core.ui.component.LivePhotoFullscreenView
 import com.er.forever.feature.album.AlbumScreen
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 private val QUICK_EMOJIS = listOf("❤️", "🥰", "😂", "👍", "🥹", "🔥")
 private val DIARY_MOODS = listOf("开心", "甜蜜", "平静", "想你", "充实", "有点累")
@@ -92,12 +108,16 @@ private val DIARY_WEATHERS = listOf("晴", "多云", "小雨", "微风", "晚霞
 @Composable
 fun DiaryScreen(
     onOpenPinOnMap: (String) -> Unit = {},
+    focusDiaryId: String? = null,
+    onFocusDiaryConsumed: () -> Unit = {},
     viewModel: DiaryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
 
     var showAlbum by remember { mutableStateOf(false) }
+    var localFocusDiaryId by remember { mutableStateOf<String?>(null) }
     var isSearching by remember { mutableStateOf(false) }
     var showComposer by remember { mutableStateOf(false) }
     var editingDiary by remember { mutableStateOf<DiaryFeedItem?>(null) }
@@ -118,9 +138,28 @@ fun DiaryScreen(
         }
     }
 
+    LaunchedEffect(focusDiaryId, localFocusDiaryId, state.items) {
+        val targetId = (focusDiaryId ?: localFocusDiaryId)?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val idx = state.items.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            listState.animateScrollToItem(idx)
+            if (focusDiaryId != null) onFocusDiaryConsumed()
+            localFocusDiaryId = null
+        }
+    }
+
     if (showAlbum) {
         AlbumScreen(
             onBack = { showAlbum = false },
+            onOpenDiary = { diaryId ->
+                showAlbum = false
+                viewModel.setFilter(DiaryFilter.ALL)
+                localFocusDiaryId = diaryId
+            },
+            onOpenPin = { pinId ->
+                showAlbum = false
+                onOpenPinOnMap(pinId)
+            },
             viewModel = viewModel
         )
         return
@@ -285,6 +324,7 @@ fun DiaryScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -361,8 +401,8 @@ fun DiaryScreen(
     commentTargetDiaryId?.let { diaryId ->
         CommentInputDialog(
             onDismiss = { commentTargetDiaryId = null },
-            onSubmit = { text ->
-                viewModel.addComment(diaryId, text) {
+            onSubmit = { text, imageUris ->
+                viewModel.addComment(diaryId, text, imageUris) {
                     commentTargetDiaryId = null
                 }
             }
@@ -397,12 +437,10 @@ fun DiaryScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.94f))
-                    .clickable { previewImageUrl = null }
             ) {
-                AsyncImage(
-                    model = url,
+                LivePhotoFullscreenView(
+                    imageUrl = url,
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(16.dp)
@@ -496,7 +534,8 @@ private fun DiaryCard(
                             )
                         }
                     }
-                    val meta = listOf(item.diaryDate, item.mood, item.weather)
+                    val displayDateTime = formatDiaryDateTime(item.diaryDate, item.created)
+                    val meta = listOf(displayDateTime, item.mood, item.weather)
                         .filter { it.isNotBlank() }
                         .joinToString(" · ")
                     Text(
@@ -647,26 +686,51 @@ private fun DiaryCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     item.comments.forEach { comment ->
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = "${comment.authorName}：${comment.content}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (comment.isMine) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "删除",
+                                    text = if (comment.content.isNotBlank()) {
+                                        "${comment.authorName}：${comment.content}"
+                                    } else {
+                                        "${comment.authorName}："
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .clickable { onDeleteComment(comment.id) }
-                                        .padding(start = 8.dp)
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                if (comment.isMine) {
+                                    Text(
+                                        text = "删除",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clickable { onDeleteComment(comment.id) }
+                                            .padding(start = 8.dp)
+                                    )
+                                }
+                            }
+                            if (comment.images.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(comment.images) { imgUrl ->
+                                        LiveAwareAsyncImage(
+                                            imageUrl = imgUrl,
+                                            contentDescription = "评论图片",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(64.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .clickable { onImageClick(imgUrl) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -682,8 +746,8 @@ private fun ImageGrid(
     onImageClick: (String) -> Unit
 ) {
     if (images.size == 1) {
-        AsyncImage(
-            model = images.first(),
+        LiveAwareAsyncImage(
+            imageUrl = images.first(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -705,8 +769,8 @@ private fun ImageGrid(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 rowUrls.forEach { url ->
-                    AsyncImage(
-                        model = url,
+                    LiveAwareAsyncImage(
+                        imageUrl = url,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -759,10 +823,26 @@ private fun DiaryComposerSheet(
     var selectedUris by remember(initialDiary?.id) { mutableStateOf<List<Uri>>(emptyList()) }
     var isPrivate by remember(initialDiary?.id) { mutableStateOf(initialDiary?.isPrivate ?: false) }
     var selectedPinId by remember(initialDiary?.id) { mutableStateOf(initialDiary?.pinId.orEmpty()) }
+    var selectedDateStr by remember(initialDiary?.id) {
+        mutableStateOf(
+            initialDiary?.diaryDate?.take(10)?.takeIf { it.length == 10 }
+                ?: LocalDate.now().toString()
+        )
+    }
+    var showDatePicker by remember { mutableStateOf(false) }
     val totalImageCount = existingImages.size + selectedUris.size
 
     val multiPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(9)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val remaining = (9 - existingImages.size).coerceAtLeast(0)
+            selectedUris = (selectedUris + uris).distinct().take(remaining)
+        }
+    }
+
+    val liveDocPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
             val remaining = (9 - existingImages.size).coerceAtLeast(0)
@@ -866,8 +946,8 @@ private fun DiaryComposerSheet(
                 ) {
                     existingImages.forEach { url ->
                         Box(modifier = Modifier.size(72.dp)) {
-                            AsyncImage(
-                                model = url,
+                            LiveAwareAsyncImage(
+                                imageUrl = url,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -897,8 +977,8 @@ private fun DiaryComposerSheet(
                     }
                     selectedUris.forEach { uri ->
                         Box(modifier = Modifier.size(72.dp)) {
-                            AsyncImage(
-                                model = uri,
+                            LiveAwareLocalImage(
+                                uri = uri,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -931,7 +1011,7 @@ private fun DiaryComposerSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
@@ -940,17 +1020,40 @@ private fun DiaryComposerSheet(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    enabled = !isPublishing && totalImageCount < 9
+                    enabled = !isPublishing && totalImageCount < 9,
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AddPhotoAlternate,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("添加照片（$totalImageCount/9）")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("添加照片 ($totalImageCount/9)", maxLines = 1)
                 }
 
+                OutlinedButton(
+                    onClick = {
+                        liveDocPicker.launch(arrayOf("image/*"))
+                    },
+                    enabled = !isPublishing && totalImageCount < 9,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("选实况原图", maxLines = 1)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "小米等机型拍的实况照片请从「选实况原图」选择，防止系统相册剥离动态视频",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("仅自己可见", style = MaterialTheme.typography.bodySmall)
                     Spacer(modifier = Modifier.width(6.dp))
@@ -958,8 +1061,48 @@ private fun DiaryComposerSheet(
                 }
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    .clickable { showDatePicker = true }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CalendarMonth,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "发布日期：$selectedDateStr",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = "点击修改",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
             Button(
                 onClick = {
+                    val existingTime = initialDiary?.diaryDate?.trim().orEmpty()
+                        .let { raw ->
+                            if (raw.length >= 16 && raw[10] == ' ') raw.substring(11, 16) else ""
+                        }
+                    val timeStr = existingTime.ifBlank {
+                        LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                    }
                     onPublish(
                         content,
                         selectedMood,
@@ -967,7 +1110,7 @@ private fun DiaryComposerSheet(
                         existingImages,
                         selectedUris,
                         isPrivate,
-                        initialDiary?.diaryDate ?: LocalDate.now().toString(),
+                        "$selectedDateStr $timeStr",
                         selectedPinId
                     )
                 },
@@ -979,6 +1122,51 @@ private fun DiaryComposerSheet(
             ) {
                 Text(progressText ?: "发布日记")
             }
+        }
+    }
+
+    if (showDatePicker) {
+        val today = LocalDate.now()
+        val todayMaxUtcMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val initialMillis = runCatching {
+            LocalDate.parse(selectedDateStr)
+                .let { if (it.isAfter(today)) today else it }
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull()
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialMillis,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    return utcTimeMillis <= todayMaxUtcMillis
+                }
+
+                override fun isSelectableYear(year: Int): Boolean {
+                    return year <= today.year
+                }
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val picked = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            selectedDateStr = (if (picked.isAfter(today)) today else picked).toString()
+                        }
+                        showDatePicker = false
+                    }
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("取消") }
+            }
+        ) {
+            DatePicker(state = pickerState)
         }
     }
 }
@@ -1015,23 +1203,91 @@ private fun SelectableChip(
 @Composable
 private fun CommentInputDialog(
     onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
+    onSubmit: (String, List<Uri>) -> Unit
 ) {
     var text by remember { mutableStateOf("") }
+    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(3)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            selectedUris = (selectedUris + uris).distinct().take(3)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("写评论") },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { if (it.length <= 500) text = it },
-                label = { Text("想说点什么...") },
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 500) text = it },
+                    label = { Text("想说点什么...") },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            picker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = selectedUris.size < 3
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AddPhotoAlternate,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("添加图片 (${selectedUris.size}/3)")
+                    }
+                }
+                if (selectedUris.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(selectedUris) { uri ->
+                            Box(modifier = Modifier.size(64.dp)) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(2.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.65f))
+                                        .clickable { selectedUris = selectedUris - uri },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "移除",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         },
         confirmButton = {
-            TextButton(onClick = { onSubmit(text) }, enabled = text.isNotBlank()) {
+            TextButton(
+                onClick = { onSubmit(text, selectedUris) },
+                enabled = text.isNotBlank() || selectedUris.isNotEmpty()
+            ) {
                 Text("发送")
             }
         },
@@ -1039,4 +1295,26 @@ private fun CommentInputDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
+}
+
+private fun formatDiaryDateTime(diaryDate: String, created: String): String {
+    val trimmed = diaryDate.trim()
+    if (Regex("""^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}""").containsMatchIn(trimmed)) {
+        return trimmed.take(16)
+    }
+    val datePart = trimmed.take(10).ifBlank { created.take(10) }
+    val timePart = runCatching {
+        val raw = created.trim()
+        if (raw.length >= 19) {
+            val normalized = raw.replace(' ', 'T').let {
+                if (it.endsWith("Z") || it.contains("+")) it else "${it}Z"
+            }
+            val instant = Instant.parse(normalized)
+            val local = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
+            local.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } else {
+            ""
+        }
+    }.getOrDefault("")
+    return if (timePart.isNotBlank() && datePart.isNotBlank()) "$datePart $timePart" else datePart
 }

@@ -402,8 +402,14 @@ routerAdd("POST", "/api/upload/sign", (e) => {
     const provider = (env("STORAGE_PROVIDER") || "tencent").toLowerCase();
     const body = e.requestInfo().body || {};
     const rawExt = String(body.ext || "jpg").trim().toLowerCase();
-    const ext = ["jpg", "jpeg", "png", "webp"].includes(rawExt) ? rawExt : "jpg";
-    const contentType = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+    const ext = ["jpg", "jpeg", "png", "webp", "mp4"].includes(rawExt) ? rawExt : "jpg";
+    const contentType = ext === "mp4"
+        ? "video/mp4"
+        : ext === "png"
+            ? "image/png"
+            : ext === "webp"
+                ? "image/webp"
+                : "image/jpeg";
 
     const now = new Date();
     const yyyy = now.getFullYear();

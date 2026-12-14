@@ -1,5 +1,6 @@
-import { http } from './http'
+import { getApiBaseUrl, http } from './http'
 import type {
+  AnnouncementRecord,
   AnniversaryRecord,
   MoodRecord,
   PocketBaseListResponse,
@@ -79,4 +80,25 @@ export function updateMood(
 
 export function fetchRecentActivities() {
   return http.get<{ items: RecentActivityItem[] }>('/api/activity/recent')
+}
+
+export function listAnnouncements() {
+  return http.get<PocketBaseListResponse<AnnouncementRecord>>(
+    '/api/collections/announcements/records',
+    {
+      perPage: 50,
+      sort: '-created',
+      filter: 'published = true',
+    }
+  )
+}
+
+export function resolveAnnouncementImageUrl(item: AnnouncementRecord): string {
+  const url = (item.image_url || '').trim()
+  if (url.startsWith('http')) return url
+  const fileName = (item.image || '').trim()
+  if (fileName) {
+    return `${getApiBaseUrl()}/api/files/announcements/${item.id}/${fileName}`
+  }
+  return ''
 }
