@@ -11,6 +11,8 @@ data class AnniversaryEntity(
     val date: String,
     val isLunar: Boolean,
     val yearly: Boolean,
+    val countMode: String = "countdown",
+    val isMilestone: Boolean = false,
     val pinned: Boolean = false,
     val sortOrder: Int = 0
 )

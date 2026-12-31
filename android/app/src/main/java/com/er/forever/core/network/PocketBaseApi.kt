@@ -4,8 +4,11 @@ import com.er.forever.core.network.dto.AnniversaryDto
 import com.er.forever.core.network.dto.AnnouncementDto
 import com.er.forever.core.network.dto.AppVersionDto
 import com.er.forever.core.network.dto.AuthResponse
+import com.er.forever.core.network.dto.BucketItemDto
 import com.er.forever.core.network.dto.ChangePasswordResponse
 import com.er.forever.core.network.dto.ChangePasswordWithCodeRequest
+import com.er.forever.core.network.dto.CompleteBucketItemRequest
+import com.er.forever.core.network.dto.CreateBucketItemRequest
 import com.er.forever.core.network.dto.ExportBackupRequest
 import com.er.forever.core.network.dto.ImportBackupResponse
 import com.er.forever.core.network.dto.ChoreLogDto
@@ -55,6 +58,7 @@ import com.er.forever.core.network.dto.TodoDto
 import com.er.forever.core.network.dto.UpdateAnniversaryOrderRequest
 import com.er.forever.core.network.dto.UpdateBotRequest
 import com.er.forever.core.network.dto.UpdateBotResponse
+import com.er.forever.core.network.dto.UpdateBucketItemRequest
 import com.er.forever.core.network.dto.UpdateCustomTagsRequest
 import com.er.forever.core.network.dto.UpdateCustomTagsResponse
 import com.er.forever.core.network.dto.UpdateHomeTitleRequest
@@ -137,10 +141,13 @@ interface PocketBaseApi {
     @GET("api/couple/me")
     suspend fun getCoupleMe(): CoupleMeResponse
 
+    @POST("api/presence/heartbeat")
+    suspend fun sendPresenceHeartbeat(): SimpleOkResponse
+
     @GET("api/collections/announcements/records")
     suspend fun listAnnouncements(
         @Query("perPage") perPage: Int = 50,
-        @Query("sort") sort: String = "-created",
+        @Query("sort") sort: String = "-pinned,-created",
         @Query("filter") filter: String = "published=true"
     ): PbListResponse<AnnouncementDto>
 
@@ -199,7 +206,7 @@ interface PocketBaseApi {
     @GET("api/collections/diaries/records")
     suspend fun listDiaries(
         @Query("perPage") perPage: Int = 200,
-        @Query("sort") sort: String = "-diary_date,-created"
+        @Query("sort") sort: String = "-pinned,-diary_date,-created"
     ): PbListResponse<DiaryDto>
 
     @POST("api/collections/diaries/records")
@@ -370,4 +377,29 @@ interface PocketBaseApi {
 
     @POST("api/backup/import")
     suspend fun importBackup(@Body body: RequestBody): ImportBackupResponse
+
+    // 恋爱清单（目标与成就）
+    @GET("api/collections/bucket_items/records")
+    suspend fun listBucketItems(
+        @Query("perPage") perPage: Int = 300,
+        @Query("sort") sort: String = "done,-done_at,-created"
+    ): PbListResponse<BucketItemDto>
+
+    @POST("api/collections/bucket_items/records")
+    suspend fun createBucketItem(@Body body: CreateBucketItemRequest): BucketItemDto
+
+    @PATCH("api/collections/bucket_items/records/{id}")
+    suspend fun updateBucketItem(
+        @Path("id") id: String,
+        @Body body: UpdateBucketItemRequest
+    ): BucketItemDto
+
+    @PATCH("api/collections/bucket_items/records/{id}")
+    suspend fun completeBucketItem(
+        @Path("id") id: String,
+        @Body body: CompleteBucketItemRequest
+    ): BucketItemDto
+
+    @DELETE("api/collections/bucket_items/records/{id}")
+    suspend fun deleteBucketItem(@Path("id") id: String): Response<Unit>
 }

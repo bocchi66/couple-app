@@ -30,3 +30,8 @@ miniprogram/dist/
 miniprogram/.env.local
 miniprogram/.env.*.local
 miniprogram/project.private.config.json
+
+# Web (Vite + React)
+web/node_modules/
+web/.vite/
+web/dist/

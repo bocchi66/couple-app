@@ -73,6 +73,10 @@ export function getWechatConfig() {
   return http.get<WechatConfigResponse>('/api/wechat/config')
 }
 
+export function unbindWechat() {
+  return http.post<{ ok: boolean; record: UserRecord; message: string }>('/api/wechat/unbind-wechat')
+}
+
 export function msgSecCheck(content: string, scene = 2) {
   return http.post<MsgSecCheckResponse>('/api/wechat/msg-sec-check', {
     content,

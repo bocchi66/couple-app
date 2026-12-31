@@ -246,11 +246,58 @@ export function calcAnniversaryCountdown(
   }
 }
 
+export function parseUtcDate(raw?: string): Date | null {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return null
+  const replaced = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T')
+  const hasOffset =
+    /[zZ]$/.test(replaced) ||
+    (replaced.length > 10 && (replaced.indexOf('+', 10) >= 0 || replaced.indexOf('-', 10) >= 0))
+  const normalized = hasOffset ? replaced : `${replaced}Z`
+  const dt = new Date(normalized)
+  return Number.isNaN(dt.getTime()) ? null : dt
+}
+
+export function formatUtcToLocalDateTime(raw?: string, withSeconds = false): string {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return ''
+  const dt = parseUtcDate(trimmed)
+  if (!dt) return trimmed.slice(0, 16).replace('T', ' ')
+  const y = dt.getFullYear()
+  const m = String(dt.getMonth() + 1).padStart(2, '0')
+  const d = String(dt.getDate()).padStart(2, '0')
+  const hh = String(dt.getHours()).padStart(2, '0')
+  const mm = String(dt.getMinutes()).padStart(2, '0')
+  if (!withSeconds) {
+    return `${y}-${m}-${d} ${hh}:${mm}`
+  }
+  const ss = String(dt.getSeconds()).padStart(2, '0')
+  return `${y}-${m}-${d} ${hh}:${mm}:${ss}`
+}
+
+export function formatUtcToLocalDate(raw?: string): string {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return ''
+  const dt = parseUtcDate(trimmed)
+  if (!dt) return trimmed.slice(0, 10)
+  return formatDateOnly(dt)
+}
+
+export function formatUtcToLocalTime(raw?: string): string {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return ''
+  const dt = parseUtcDate(trimmed)
+  if (!dt) return ''
+  const hh = String(dt.getHours()).padStart(2, '0')
+  const mm = String(dt.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
 export function formatRelativeTime(isoStr: string): string {
   if (!isoStr) return ''
-  const normalized = isoStr.includes('T') ? isoStr : isoStr.replace(' ', 'T')
-  const ms = Date.parse(normalized)
-  if (Number.isNaN(ms)) return isoStr.slice(0, 16)
+  const dt = parseUtcDate(isoStr)
+  if (!dt) return isoStr.slice(0, 16).replace('T', ' ')
+  const ms = dt.getTime()
 
   const diffSec = Math.floor((Date.now() - ms) / 1000)
   if (diffSec < 60) return '刚刚'

@@ -27,6 +27,7 @@ data class TodoDto(
     val title: String = "",
     val assignee: String = "",
     val due: String = "",
+    @SerialName("end_time") val endTime: String = "",
     val done: Boolean = false,
     @SerialName("done_by") val doneBy: String = "",
     @SerialName("chore_template") val choreTemplate: String = "",
@@ -39,6 +40,7 @@ data class CreateTodoRequest(
     val title: String,
     val assignee: String = "",
     val due: String = "",
+    @SerialName("end_time") val endTime: String = "",
     val done: Boolean = false,
     @SerialName("chore_template") val choreTemplate: String = ""
 )
@@ -54,6 +56,7 @@ data class UpdateTodoRequest(
     val title: String,
     val assignee: String = "",
     val due: String = "",
+    @SerialName("end_time") val endTime: String = "",
     @SerialName("chore_template") val choreTemplate: String = ""
 )
 

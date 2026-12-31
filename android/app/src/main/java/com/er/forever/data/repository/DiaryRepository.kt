@@ -16,6 +16,7 @@ import com.er.forever.core.network.dto.CreateDiaryReactionRequest
 import com.er.forever.core.network.dto.CreateDiaryRequest
 import com.er.forever.core.network.dto.UpdateDiaryRequest
 import com.er.forever.core.network.dto.UploadSignRequest
+import com.er.forever.core.util.DateCalculator
 import com.er.forever.core.util.ImageUploadUtils
 import com.er.forever.core.util.MotionPhotoUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -29,6 +30,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import java.io.File
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Named
@@ -53,7 +55,7 @@ class DiaryRepository @Inject constructor(
     val realtimeEvents = sseClient.events
 
     fun startRealtime() {
-        sseClient.connect(listOf("diaries", "diary_comments", "diary_reactions"))
+        sseClient.connect(listOf("diaries", "diary_comments", "diary_reactions", "bucket_items"))
     }
 
     fun stopRealtime() {
@@ -77,8 +79,11 @@ class DiaryRepository @Inject constructor(
                     weather = dto.weather,
                     imagesJson = json.encodeToString(ListSerializer(String.serializer()), imgs),
                     visibility = dto.visibility.ifBlank { "couple" },
-                    diaryDate = dto.diaryDate.ifBlank { dto.created.take(10) },
+                    diaryDate = dto.diaryDate.ifBlank { DateCalculator.formatUtcToLocalDate(dto.created) },
                     pin = dto.pin,
+                    pinned = dto.pinned,
+                    voiceUrl = dto.voiceUrl,
+                    voiceDuration = dto.voiceDuration,
                     created = dto.created
                 )
             }
@@ -94,6 +99,7 @@ class DiaryRepository @Inject constructor(
                         ListSerializer(String.serializer()),
                         dto.images.orEmpty()
                     ),
+                    replyToName = dto.replyToName,
                     created = dto.created
                 )
             }
@@ -156,6 +162,30 @@ class DiaryRepository @Inject constructor(
         return uploadedUrls
     }
 
+    private suspend fun uploadVoiceFile(
+        voiceFile: File,
+        onProgress: (String) -> Unit
+    ): String {
+        onProgress("正在上传语音...")
+        val ext = voiceFile.extension.lowercase().takeIf { it in setOf("m4a", "aac", "mp3") } ?: "m4a"
+        val sign = api.signUpload(UploadSignRequest(ext = ext))
+        val bytes = withContext(Dispatchers.IO) { voiceFile.readBytes() }
+        withContext(Dispatchers.IO) {
+            ImageUploadUtils.uploadBytesToPresignedUrl(
+                plainClient = plainOkHttpClient,
+                uploadUrl = sign.uploadUrl,
+                bytes = bytes,
+                contentType = sign.contentType
+            )
+            runCatching {
+                if (voiceFile.parentFile?.canonicalPath == context.cacheDir.canonicalPath) {
+                    voiceFile.delete()
+                }
+            }
+        }
+        return sign.publicUrl
+    }
+
     suspend fun publishDiary(
         content: String,
         mood: String,
@@ -164,11 +194,20 @@ class DiaryRepository @Inject constructor(
         visibility: String,
         diaryDate: String = LocalDate.now().toString(),
         pinId: String = "",
+        pinned: Boolean = false,
+        voiceFile: File? = null,
+        voiceDuration: Int = 0,
         onProgress: (String) -> Unit
-    ): Result<Unit> = runCatching {
+    ): Result<String> = runCatching {
         val session = sessionManager.sessionFlow.first()
         val coupleId = resolveCoupleId()
         val uploadedUrls = uploadDiaryImages(imageUris, onProgress)
+        val uploadedVoiceUrl = if (voiceFile != null && voiceFile.exists()) {
+            uploadVoiceFile(voiceFile, onProgress)
+        } else {
+            ""
+        }
+        val finalVoiceDuration = if (uploadedVoiceUrl.isNotBlank()) voiceDuration.coerceAtLeast(1) else 0
 
         onProgress("正在保存日记...")
         val created = api.createDiary(
@@ -181,7 +220,10 @@ class DiaryRepository @Inject constructor(
                 images = uploadedUrls,
                 visibility = visibility,
                 diaryDate = diaryDate,
-                pin = pinId
+                pin = pinId,
+                pinned = pinned,
+                voiceUrl = uploadedVoiceUrl,
+                voiceDuration = finalVoiceDuration
             )
         )
         diaryDao.insertDiaries(
@@ -200,10 +242,14 @@ class DiaryRepository @Inject constructor(
                     visibility = created.visibility.ifBlank { visibility },
                     diaryDate = created.diaryDate.ifBlank { diaryDate },
                     pin = created.pin,
+                    pinned = created.pinned,
+                    voiceUrl = created.voiceUrl.ifBlank { uploadedVoiceUrl },
+                    voiceDuration = if (created.voiceDuration > 0) created.voiceDuration else finalVoiceDuration,
                     created = created.created
                 )
             )
         )
+        created.id
     }
 
     suspend fun updateDiary(
@@ -216,10 +262,24 @@ class DiaryRepository @Inject constructor(
         visibility: String,
         diaryDate: String,
         pinId: String = "",
+        pinned: Boolean = false,
+        existingVoiceUrl: String = "",
+        existingVoiceDuration: Int = 0,
+        newVoiceFile: File? = null,
+        newVoiceDuration: Int = 0,
         onProgress: (String) -> Unit
     ): Result<Unit> = runCatching {
         val uploadedUrls = uploadDiaryImages(newImageUris, onProgress)
         val mergedImages = (existingImages + uploadedUrls).distinct()
+        val finalVoiceUrl: String
+        val finalVoiceDuration: Int
+        if (newVoiceFile != null && newVoiceFile.exists()) {
+            finalVoiceUrl = uploadVoiceFile(newVoiceFile, onProgress)
+            finalVoiceDuration = newVoiceDuration.coerceAtLeast(1)
+        } else {
+            finalVoiceUrl = existingVoiceUrl.trim()
+            finalVoiceDuration = if (finalVoiceUrl.isNotBlank()) existingVoiceDuration.coerceAtLeast(1) else 0
+        }
 
         onProgress("正在保存修改...")
         val updated = api.updateDiary(
@@ -231,7 +291,10 @@ class DiaryRepository @Inject constructor(
                 images = mergedImages,
                 visibility = visibility,
                 diaryDate = diaryDate,
-                pin = pinId
+                pin = pinId,
+                pinned = pinned,
+                voiceUrl = finalVoiceUrl,
+                voiceDuration = finalVoiceDuration
             )
         )
         diaryDao.insertDiaries(
@@ -250,6 +313,9 @@ class DiaryRepository @Inject constructor(
                     visibility = updated.visibility.ifBlank { visibility },
                     diaryDate = updated.diaryDate.ifBlank { diaryDate },
                     pin = updated.pin,
+                    pinned = updated.pinned,
+                    voiceUrl = updated.voiceUrl.ifBlank { finalVoiceUrl },
+                    voiceDuration = if (updated.voiceDuration > 0) updated.voiceDuration else finalVoiceDuration,
                     created = updated.created
                 )
             )
@@ -267,7 +333,8 @@ class DiaryRepository @Inject constructor(
     suspend fun addComment(
         diaryId: String,
         content: String,
-        imageUris: List<Uri> = emptyList()
+        imageUris: List<Uri> = emptyList(),
+        replyToName: String = ""
     ): Result<Unit> = runCatching {
         val session = sessionManager.sessionFlow.first()
         val coupleId = resolveCoupleId()
@@ -276,13 +343,15 @@ class DiaryRepository @Inject constructor(
         } else {
             emptyList()
         }
+        val cleanReplyToName = replyToName.trim()
         val created = api.createDiaryComment(
             CreateDiaryCommentRequest(
                 couple = coupleId,
                 diary = diaryId,
                 author = session.userId,
                 content = content.trim(),
-                images = uploadedUrls
+                images = uploadedUrls,
+                replyToName = cleanReplyToName
             )
         )
         diaryDao.insertComments(
@@ -297,6 +366,7 @@ class DiaryRepository @Inject constructor(
                         ListSerializer(String.serializer()),
                         created.images ?: uploadedUrls
                     ),
+                    replyToName = created.replyToName.ifBlank { cleanReplyToName },
                     created = created.created
                 )
             )

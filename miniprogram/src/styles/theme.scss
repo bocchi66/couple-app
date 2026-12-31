@@ -20,8 +20,19 @@ page {
   min-height: 100vh;
   padding: 36rpx;
   box-sizing: border-box;
-  background-color: var(--er-bg);
+  background-color: transparent;
   color: var(--er-text);
+  position: relative;
+}
+
+.er-page > view,
+.er-page > text,
+.er-page > button,
+.er-page > scroll-view,
+.er-page > swiper,
+.er-page > picker {
+  position: relative;
+  z-index: 1;
 }
 
 .er-card {
@@ -29,4 +40,55 @@ page {
   border-radius: 36rpx;
   padding: 36rpx;
   border: 1rpx solid var(--er-border);
+}
+
+.er-liquid-glass .er-card {
+  background-color: var(--er-glass-surface, rgba(255, 255, 255, 0.56)) !important;
+  backdrop-filter: blur(var(--er-glass-blur, 14px)) saturate(1.45);
+  -webkit-backdrop-filter: blur(var(--er-glass-blur, 14px)) saturate(1.45);
+  border: 1rpx solid var(--er-glass-border, rgba(255, 255, 255, 0.78)) !important;
+  box-shadow: var(--er-glass-shadow, 0 12rpx 36rpx rgba(31, 20, 24, 0.08)),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.45);
+}
+
+.er-liquid-glass .filter-pill,
+.er-liquid-glass .cat-pill,
+.er-liquid-glass .icon-btn,
+.er-liquid-glass .top-pill,
+.er-liquid-glass .lang-pill,
+.er-liquid-glass .city-badge,
+.er-liquid-glass .points-pill {
+  background-color: var(--er-glass-surface, rgba(255, 255, 255, 0.56)) !important;
+  backdrop-filter: blur(var(--er-glass-blur, 14px)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--er-glass-blur, 14px)) saturate(1.4);
+  border: 1rpx solid var(--er-glass-border, rgba(255, 255, 255, 0.78)) !important;
+}
+
+.er-liquid-glass .filter-pill.active,
+.er-liquid-glass .cat-pill.active {
+  background-color: var(--er-primary-dark) !important;
+  border-color: var(--er-primary-dark) !important;
+  color: #ffffff !important;
+}
+
+.er-liquid-glass .filter-pill.active .filter-text,
+.er-liquid-glass .filter-pill.active .anniv-filter-text,
+.er-liquid-glass .cat-pill.active .cat-pill-text,
+.er-liquid-glass .filter-pill.active text,
+.er-liquid-glass .cat-pill.active text {
+  color: #ffffff !important;
+}
+
+.er-liquid-glass .fab-btn {
+  background-color: var(--er-glass-surface, rgba(255, 255, 255, 0.56)) !important;
+  color: var(--er-primary-dark) !important;
+  backdrop-filter: blur(var(--er-glass-blur, 14px)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--er-glass-blur, 14px)) saturate(1.5);
+  border: 2rpx solid var(--er-glass-border, rgba(255, 255, 255, 0.8)) !important;
+  box-shadow: var(--er-glass-shadow, 0 12rpx 36rpx rgba(31, 20, 24, 0.14)) !important;
+}
+
+.er-liquid-glass .fab-btn .fab-icon,
+.er-liquid-glass .fab-btn .fab-plus {
+  color: var(--er-primary-dark) !important;
 }

@@ -16,5 +16,6 @@ data class CoupleEntity(
     val isBotPartner: Boolean = false,
     val customMoodsJson: String = "",
     val diaryMoodTagsJson: String = "",
-    val diaryWeatherTagsJson: String = ""
+    val diaryWeatherTagsJson: String = "",
+    val bucketCategoriesJson: String = ""
 )

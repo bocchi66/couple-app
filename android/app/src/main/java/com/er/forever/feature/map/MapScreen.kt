@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -72,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -92,11 +96,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.amap.api.maps.AMap
+import com.amap.api.maps.AMapUtils
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.model.BitmapDescriptorFactory
 import com.amap.api.maps.model.LatLng
+import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.MarkerOptions
+import com.er.forever.core.i18n.LocalAppStrings
+import com.er.forever.core.ui.theme.LocalLiquidGlassBottomPadding
+import com.er.forever.core.ui.theme.LocalLiquidGlassEnabled
 import com.er.forever.core.util.DateCalculator
 import java.time.Instant
 import java.time.LocalDate
@@ -113,14 +122,18 @@ fun MapScreen(
     onConsumeFocusedPin: () -> Unit = {},
     viewModel: MapViewModel = hiltViewModel()
 ) {
+    val s = LocalAppStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message, state.errorMessage) {
         val text = state.errorMessage ?: state.message
         if (!text.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(text)
-            viewModel.clearMessage()
+            try {
+                snackbarHostState.showSnackbar(text)
+            } finally {
+                viewModel.clearMessage()
+            }
         }
     }
 
@@ -171,10 +184,61 @@ fun MapScreen(
         }
     }
 
-    // 每次切换到地图页默认回到全国视图（若有指定跳转足迹则优先定位到该足迹）
-    LaunchedEffect(isActive, aMapRef) {
-        if (isActive && !lifecycleState.isDestroyed && focusedPinId.isNullOrBlank()) {
-            aMapRef?.moveCamera(CameraUpdateFactory.newLatLngZoom(CHINA_CENTER, CHINA_ZOOM))
+    var hasAutoFittedCoupleBounds by rememberSaveable { mutableStateOf(false) }
+    var hasInitializedDefaultCamera by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+
+    // 首次进入地图时根据双方位置自动调整地图比例；若暂未获取到位置，仅首次默认居中全国视图
+    LaunchedEffect(
+        isActive,
+        aMapRef,
+        state.selfLocation,
+        state.partnerLocation,
+        focusedPinId,
+        hasAutoFittedCoupleBounds
+    ) {
+        val aMap = aMapRef ?: return@LaunchedEffect
+        if (!isActive || lifecycleState.isDestroyed || !focusedPinId.isNullOrBlank()) return@LaunchedEffect
+
+        if (!hasInitializedDefaultCamera && !hasAutoFittedCoupleBounds) {
+            aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(CHINA_CENTER, CHINA_ZOOM))
+            hasInitializedDefaultCamera = true
+        }
+
+        if (hasAutoFittedCoupleBounds) return@LaunchedEffect
+
+        val selfLoc = state.selfLocation?.takeIf { it.lat != 0.0 || it.lng != 0.0 }
+        val partnerLoc = state.partnerLocation?.takeIf { it.sharing && (it.lat != 0.0 || it.lng != 0.0) }
+
+        when {
+            selfLoc != null && partnerLoc != null -> {
+                val selfLatLng = LatLng(selfLoc.lat, selfLoc.lng)
+                val partnerLatLng = LatLng(partnerLoc.lat, partnerLoc.lng)
+                val distanceMeters = AMapUtils.calculateLineDistance(selfLatLng, partnerLatLng)
+                if (distanceMeters < 500f) {
+                    val midPoint = LatLng(
+                        (selfLatLng.latitude + partnerLatLng.latitude) / 2.0,
+                        (selfLatLng.longitude + partnerLatLng.longitude) / 2.0
+                    )
+                    aMap.animateCamera(CameraUpdateFactory.newLatLngZoom(midPoint, 14.5f))
+                } else {
+                    val bounds = LatLngBounds.Builder()
+                        .include(selfLatLng)
+                        .include(partnerLatLng)
+                        .build()
+                    val paddingPx = with(density) { 96.dp.roundToPx() }
+                    aMap.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, paddingPx))
+                }
+                hasAutoFittedCoupleBounds = true
+            }
+            selfLoc != null || partnerLoc != null -> {
+                kotlinx.coroutines.delay(600L)
+                val single = selfLoc ?: partnerLoc!!
+                aMap.animateCamera(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(single.lat, single.lng), 13f)
+                )
+                hasAutoFittedCoupleBounds = true
+            }
         }
     }
 
@@ -315,8 +379,15 @@ fun MapScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        containerColor = if (isActive) MaterialTheme.colorScheme.background else Color.Transparent,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = LocalLiquidGlassBottomPadding.current)
+            )
+        },
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
         Box(
@@ -387,6 +458,7 @@ fun MapScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
+                        .statusBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -450,7 +522,7 @@ fun MapScreen(
                             IconButton(onClick = { showSearchDialog = true }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Search,
-                                    contentDescription = "搜索地点",
+                                    contentDescription = s.search,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -461,7 +533,7 @@ fun MapScreen(
                                 } else {
                                     Icon(
                                         imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = "刷新",
+                                        contentDescription = s.refresh,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -522,7 +594,13 @@ fun MapScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .then(if (LocalLiquidGlassEnabled.current) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(
+                        start = 14.dp,
+                        top = 14.dp,
+                        end = 14.dp,
+                        bottom = 14.dp + LocalLiquidGlassBottomPadding.current
+                    )
             )
             }
         }

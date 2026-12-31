@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.er.forever.BuildConfig
 import com.er.forever.core.database.ErDatabase
+import com.er.forever.core.database.dao.BucketDao
 import com.er.forever.core.database.dao.CoupleDao
 import com.er.forever.core.database.dao.DiaryDao
 import com.er.forever.core.database.dao.HomeDao
@@ -114,4 +115,8 @@ object AppModule {
     @Provides
     @Singleton
     fun providePinDao(database: ErDatabase): PinDao = database.pinDao()
+
+    @Provides
+    @Singleton
+    fun provideBucketDao(database: ErDatabase): BucketDao = database.bucketDao()
 }

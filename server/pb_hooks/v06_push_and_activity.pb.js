@@ -261,8 +261,33 @@ routerAdd("GET", "/api/activity/recent", (e) => {
                 title: "完成了待办",
                 summary: safeSnippet(t.getString("title"), 26),
                 actor_name: actor,
-                target_tab: "house",
+                target_tab: "diary_todo",
                 created: t.getString("updated") || t.getString("created"),
+            });
+        }
+    } catch (_) {}
+
+    // 达成的恋爱清单
+    try {
+        const buckets = $app.findRecordsByFilter(
+            "bucket_items",
+            "couple = {:cid} && done = true",
+            "-updated",
+            8,
+            0,
+            { cid: coupleId }
+        );
+        for (const b of buckets) {
+            const actor = jpush.getUserName($app, b.getString("done_by") || b.getString("created_by"));
+            const icon = b.getString("icon") || "🎯";
+            items.push({
+                id: "bucket_" + b.id,
+                type: "bucket",
+                title: "达成了恋爱清单",
+                summary: `${icon} ${safeSnippet(b.getString("title"), 24)}`,
+                actor_name: actor,
+                target_tab: "diary_bucket",
+                created: b.getString("updated") || b.getString("created"),
             });
         }
     } catch (_) {}
@@ -466,8 +491,25 @@ onRecordAfterUpdateSuccess((e) => {
     } catch (_) {}
 }, "coupons");
 
-// 12. 定时任务：每天 09:00 检查当天与明天纪念日推送双方
-cronAdd("er_anniversary_remind", "0 9 * * *", () => {
+// 12. 自动推送 Hook：恋爱清单达成通知
+onRecordAfterUpdateSuccess((e) => {
+    try {
+        const r = e.record;
+        const orig = r.original();
+        if (!r.getBool("done") || (orig && orig.getBool("done"))) return;
+        const jpush = require(__hooks + "/jpush_helper.js");
+        const actorId = r.getString("done_by") || r.getString("created_by");
+        const partnerId = jpush.getPartnerId($app, r.getString("couple"), actorId);
+        if (!partnerId) return;
+        const actorName = jpush.getUserName($app, actorId);
+        const icon = r.getString("icon") || "🎉";
+        const title = r.getString("title") || "恋爱目标";
+        jpush.sendToUser($app, partnerId, `${actorName} 达成了恋爱清单 🎉`, `${icon} ${title}`, "diary_bucket");
+    } catch (_) {}
+}, "bucket_items");
+
+// 13. 定时任务：每天北京时间 09:00（PocketBase cron 默认按 UTC 触发，即 UTC 01:00）检查当天与明天纪念日推送双方
+cronAdd("er_anniversary_remind", "0 1 * * *", () => {
     try {
         const jpush = require(__hooks + "/jpush_helper.js");
         const now = new Date();

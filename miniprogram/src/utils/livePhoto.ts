@@ -35,10 +35,8 @@ export function buildLiveImageUrl(coverUrl: string, videoUrl: string): string {
 
 function bytesToLatin1(bytes: Uint8Array, start: number, end: number): string {
   let out = ''
-  const chunkSize = 8192
-  for (let i = start; i < end; i += chunkSize) {
-    const sliceEnd = Math.min(end, i + chunkSize)
-    out += String.fromCharCode(...bytes.subarray(i, sliceEnd))
+  for (let i = start; i < end; i++) {
+    out += String.fromCharCode(bytes[i])
   }
   return out
 }

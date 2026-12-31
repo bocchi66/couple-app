@@ -10,6 +10,23 @@ export type ThemePresetKey =
 
 export type AppearanceMode = 'system' | 'light' | 'dark'
 
+export type HeroCardLayout = 'classic' | 'poster_stats' | 'editorial' | 'compact'
+
+export type AppBackgroundType = 'none' | 'grid' | 'dot' | 'custom_image'
+
+export interface AppBackgroundStyle {
+  type: AppBackgroundType
+  customImagePath: string
+  scrimAlpha: number
+}
+
+export interface LiquidGlassStyle {
+  enabled: boolean
+  heroCardGlass: boolean
+  blurPx: number
+  surfaceOpacity: number
+}
+
 export type HomeModuleKey =
   | 'today_mood'
   | 'mood_calendar'
@@ -110,9 +127,25 @@ const THEME_STORAGE_KEY = 'er_theme_prefs'
 interface StoredThemePrefs {
   preset?: ThemePresetKey
   appearance?: AppearanceMode
+  heroCardLayout?: HeroCardLayout
   heroBgUrl?: string
   heroBgBlur?: boolean
   homeModules?: HomeModuleConfig[]
+  appBackground?: Partial<AppBackgroundStyle>
+  liquidGlass?: Partial<LiquidGlassStyle>
+}
+
+const DEFAULT_APP_BG: AppBackgroundStyle = {
+  type: 'none',
+  customImagePath: '',
+  scrimAlpha: 0.35,
+}
+
+const DEFAULT_LIQUID_GLASS: LiquidGlassStyle = {
+  enabled: false,
+  heroCardGlass: false,
+  blurPx: 14,
+  surfaceOpacity: 0.56,
 }
 
 function loadPrefs(): StoredThemePrefs {
@@ -166,9 +199,41 @@ export const useThemeStore = defineStore('theme', () => {
   )
   const appearance = ref<AppearanceMode>(initial.appearance || 'system')
   const systemDark = ref<boolean>(isSystemDark())
+  const heroCardLayout = ref<HeroCardLayout>(
+    initial.heroCardLayout === 'poster_stats' ||
+      initial.heroCardLayout === 'editorial' ||
+      initial.heroCardLayout === 'compact'
+      ? initial.heroCardLayout
+      : 'classic'
+  )
   const heroBgUrl = ref<string>(initial.heroBgUrl || '')
   const heroBgBlur = ref<boolean>(initial.heroBgBlur !== false)
   const homeModules = ref<HomeModuleConfig[]>(normalizeModules(initial.homeModules))
+  const appBackground = ref<AppBackgroundStyle>({
+    type:
+      initial.appBackground?.type === 'grid' ||
+      initial.appBackground?.type === 'dot' ||
+      initial.appBackground?.type === 'custom_image'
+        ? initial.appBackground.type
+        : DEFAULT_APP_BG.type,
+    customImagePath: initial.appBackground?.customImagePath || '',
+    scrimAlpha:
+      typeof initial.appBackground?.scrimAlpha === 'number'
+        ? Math.min(1, Math.max(0, initial.appBackground.scrimAlpha))
+        : DEFAULT_APP_BG.scrimAlpha,
+  })
+  const liquidGlass = ref<LiquidGlassStyle>({
+    enabled: Boolean(initial.liquidGlass?.enabled),
+    heroCardGlass: Boolean(initial.liquidGlass?.heroCardGlass),
+    blurPx:
+      typeof initial.liquidGlass?.blurPx === 'number'
+        ? Math.min(30, Math.max(0, initial.liquidGlass.blurPx))
+        : DEFAULT_LIQUID_GLASS.blurPx,
+    surfaceOpacity:
+      typeof initial.liquidGlass?.surfaceOpacity === 'number'
+        ? Math.min(0.88, Math.max(0.18, initial.liquidGlass.surfaceOpacity))
+        : DEFAULT_LIQUID_GLASS.surfaceOpacity,
+  })
 
   const activePreset = computed(
     () => THEME_PRESETS.find((p) => p.key === preset.value) || THEME_PRESETS[0]
@@ -197,6 +262,15 @@ export const useThemeStore = defineStore('theme', () => {
 
   const themeStyleVars = computed(() => {
     const c = activePalette.value
+    const dark = isDark.value
+    const glassAlpha = liquidGlass.value.surfaceOpacity
+    const glassSurface = dark
+      ? `rgba(43, 34, 37, ${glassAlpha})`
+      : `rgba(255, 255, 255, ${glassAlpha})`
+    const glassBorder = dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.78)'
+    const glassShadow = dark
+      ? '0 12rpx 36rpx rgba(0, 0, 0, 0.32)'
+      : '0 12rpx 36rpx rgba(31, 20, 24, 0.08)'
     return [
       `--er-primary:${c.primary}`,
       `--er-primary-dark:${c.primaryDark}`,
@@ -206,6 +280,10 @@ export const useThemeStore = defineStore('theme', () => {
       `--er-text-muted:${c.textMuted}`,
       `--er-border:${c.border}`,
       `--er-pill-bg:${c.pillBg}`,
+      `--er-glass-blur:${liquidGlass.value.blurPx}px`,
+      `--er-glass-surface:${glassSurface}`,
+      `--er-glass-border:${glassBorder}`,
+      `--er-glass-shadow:${glassShadow}`,
       `--wot-color-theme:${c.primaryDark}`,
       `--wot-button-primary-bg-color:${c.primaryDark}`,
       `--wot-button-primary-color:#ffffff`,
@@ -244,9 +322,12 @@ export const useThemeStore = defineStore('theme', () => {
       JSON.stringify({
         preset: preset.value,
         appearance: appearance.value,
+        heroCardLayout: heroCardLayout.value,
         heroBgUrl: heroBgUrl.value,
         heroBgBlur: heroBgBlur.value,
         homeModules: homeModules.value,
+        appBackground: appBackground.value,
+        liquidGlass: liquidGlass.value,
       })
     )
   }
@@ -268,6 +349,11 @@ export const useThemeStore = defineStore('theme', () => {
     if (appearance.value === 'system') {
       applyNativeChrome()
     }
+  }
+
+  function setHeroCardLayout(layout: HeroCardLayout) {
+    heroCardLayout.value = layout
+    persist()
   }
 
   function setHeroBgUrl(url: string) {
@@ -308,12 +394,72 @@ export const useThemeStore = defineStore('theme', () => {
     persist()
   }
 
+  function setAppBackgroundType(type: AppBackgroundType) {
+    appBackground.value = { ...appBackground.value, type }
+    persist()
+  }
+
+  function setAppBackgroundCustomImage(customImagePath: string) {
+    appBackground.value = {
+      ...appBackground.value,
+      type: 'custom_image',
+      customImagePath,
+    }
+    persist()
+  }
+
+  function setAppBackgroundScrim(scrimAlpha: number) {
+    appBackground.value = {
+      ...appBackground.value,
+      scrimAlpha: Math.min(1, Math.max(0, scrimAlpha)),
+    }
+    persist()
+  }
+
+  function clearAppBackgroundCustomImage() {
+    appBackground.value = {
+      ...appBackground.value,
+      type: 'none',
+      customImagePath: '',
+    }
+    persist()
+  }
+
+  function setLiquidGlassEnabled(enabled: boolean) {
+    liquidGlass.value = { ...liquidGlass.value, enabled }
+    persist()
+  }
+
+  function setHeroCardGlass(heroCardGlass: boolean) {
+    liquidGlass.value = { ...liquidGlass.value, heroCardGlass }
+    persist()
+  }
+
+  function setLiquidGlassBlur(blurPx: number) {
+    liquidGlass.value = {
+      ...liquidGlass.value,
+      blurPx: Math.min(30, Math.max(0, blurPx)),
+    }
+    persist()
+  }
+
+  function setLiquidGlassOpacity(surfaceOpacity: number) {
+    liquidGlass.value = {
+      ...liquidGlass.value,
+      surfaceOpacity: Math.min(0.88, Math.max(0.18, surfaceOpacity)),
+    }
+    persist()
+  }
+
   return {
     preset,
     appearance,
+    heroCardLayout,
     heroBgUrl,
     heroBgBlur,
     homeModules,
+    appBackground,
+    liquidGlass,
     activePreset,
     activePalette,
     isDark,
@@ -322,11 +468,20 @@ export const useThemeStore = defineStore('theme', () => {
     setPreset,
     setAppearance,
     setSystemDark,
+    setHeroCardLayout,
     setHeroBgUrl,
     setHeroBgBlur,
     clearHeroBg,
     moveHomeModule,
     toggleHomeModule,
     resetHomeModules,
+    setAppBackgroundType,
+    setAppBackgroundCustomImage,
+    setAppBackgroundScrim,
+    clearAppBackgroundCustomImage,
+    setLiquidGlassEnabled,
+    setHeroCardGlass,
+    setLiquidGlassBlur,
+    setLiquidGlassOpacity,
   }
 })

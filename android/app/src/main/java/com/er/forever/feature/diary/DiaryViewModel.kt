@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.er.forever.core.model.PersonalizationDefaults
 import com.er.forever.core.network.NetworkErrorMapper
 import com.er.forever.core.util.AvatarUtils
+import com.er.forever.core.util.DateCalculator
 import com.er.forever.data.repository.AuthRepository
+import com.er.forever.data.repository.BucketRepository
 import com.er.forever.data.repository.DiaryRepository
 import com.er.forever.data.repository.PinRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 enum class DiaryFilter(val label: String) {
@@ -31,7 +34,8 @@ data class DiaryCommentUi(
     val authorName: String,
     val isMine: Boolean,
     val content: String,
-    val images: List<String> = emptyList()
+    val images: List<String> = emptyList(),
+    val replyToName: String = ""
 )
 
 data class DiaryReactionUi(
@@ -57,6 +61,9 @@ data class DiaryFeedItem(
     val weather: String,
     val images: List<String>,
     val isPrivate: Boolean,
+    val pinned: Boolean = false,
+    val voiceUrl: String = "",
+    val voiceDuration: Int = 0,
     val diaryDate: String,
     val created: String = "",
     val pinId: String = "",
@@ -68,7 +75,8 @@ data class DiaryFeedItem(
 
 enum class AlbumPhotoSource(val label: String) {
     DIARY("日记"),
-    PIN("足迹")
+    PIN("足迹"),
+    BUCKET("清单")
 }
 
 data class AlbumPhotoItem(
@@ -95,6 +103,7 @@ data class DiaryUiState(
     val diaryWeatherTags: List<String> = PersonalizationDefaults.DEFAULT_DIARY_WEATHER_TAGS,
     val isRefreshing: Boolean = false,
     val isPublishing: Boolean = false,
+    val isSubmittingComment: Boolean = false,
     val uploadProgressText: String? = null,
     val message: String? = null,
     val errorMessage: String? = null
@@ -105,6 +114,7 @@ private data class DiaryControlState(
     val searchQuery: String = "",
     val isRefreshing: Boolean = false,
     val isPublishing: Boolean = false,
+    val isSubmittingComment: Boolean = false,
     val uploadProgressText: String? = null,
     val message: String? = null,
     val errorMessage: String? = null
@@ -122,6 +132,7 @@ private data class DiaryUserLookup(
 class DiaryViewModel @Inject constructor(
     private val diaryRepository: DiaryRepository,
     private val pinRepository: PinRepository,
+    private val bucketRepository: BucketRepository,
     private val authRepository: AuthRepository
 ) : ViewModel() {
 
@@ -151,13 +162,18 @@ class DiaryViewModel @Inject constructor(
         )
     }
 
+    private val mediaLocationsFlow = combine(
+        pinRepository.pinsFlow,
+        bucketRepository.itemsFlow
+    ) { pins, buckets -> pins to buckets }
+
     private val rawDataFlow = combine(
         userLookupFlow,
         diaryRepository.diariesFlow,
         diaryRepository.commentsFlow,
         diaryRepository.reactionsFlow,
-        pinRepository.pinsFlow
-    ) { lookup, diaries, comments, reactions, pins ->
+        mediaLocationsFlow
+    ) { lookup, diaries, comments, reactions, (pins, buckets) ->
         val commentsByDiary = comments.groupBy { it.diary }
         val reactionsByDiary = reactions.groupBy { it.diary }
         val pinsById = pins.associateBy { it.id }
@@ -175,7 +191,8 @@ class DiaryViewModel @Inject constructor(
                     authorName = if (cMine) lookup.selfName else lookup.partnerName,
                     isMine = cMine,
                     content = c.content,
-                    images = diaryRepository.decodeImages(c.imagesJson)
+                    images = diaryRepository.decodeImages(c.imagesJson),
+                    replyToName = c.replyToName
                 )
             }
 
@@ -202,6 +219,9 @@ class DiaryViewModel @Inject constructor(
                 weather = entity.weather,
                 images = diaryRepository.decodeImages(entity.imagesJson),
                 isPrivate = entity.visibility == "private",
+                pinned = entity.pinned,
+                voiceUrl = entity.voiceUrl,
+                voiceDuration = entity.voiceDuration,
                 diaryDate = entity.diaryDate,
                 created = entity.created,
                 pinId = entity.pin,
@@ -226,7 +246,7 @@ class DiaryViewModel @Inject constructor(
         }
 
         val pinPhotos = pins.flatMap { pin ->
-            val pinDate = pin.visitedAt.ifBlank { pin.created.take(10) }
+            val pinDate = pin.visitedAt.ifBlank { DateCalculator.formatUtcToLocalDate(pin.created) }
             val placeTitle = if (pin.city.isNotBlank()) "${pin.name} · ${pin.city}" else pin.name
             pinRepository.decodeImages(pin.imagesJson).map { url ->
                 AlbumPhotoItem(
@@ -240,7 +260,24 @@ class DiaryViewModel @Inject constructor(
             }
         }
 
-        val albumPhotos = (diaryPhotos + pinPhotos)
+        val bucketPhotos = buckets
+            .filter { it.done }
+            .flatMap { bucket ->
+                val bDate = bucket.doneAt.ifBlank { DateCalculator.formatUtcToLocalDate(bucket.updated.ifBlank { bucket.created }) }
+                val icon = bucket.icon.ifBlank { "🎯" }
+                bucketRepository.decodeImages(bucket.imagesJson).map { url ->
+                    AlbumPhotoItem(
+                        url = url,
+                        date = bDate,
+                        caption = bucket.doneNote.ifBlank { "$icon ${bucket.title}" },
+                        sourceType = AlbumPhotoSource.BUCKET,
+                        sourceLabel = "清单 · ${bucket.title}",
+                        sourceId = bucket.id
+                    )
+                }
+            }
+
+        val albumPhotos = (diaryPhotos + pinPhotos + bucketPhotos)
             .sortedByDescending { it.date }
 
         val albumGroups = albumPhotos
@@ -301,6 +338,7 @@ class DiaryViewModel @Inject constructor(
             diaryWeatherTags = diaryWeatherTags,
             isRefreshing = ctrl.isRefreshing,
             isPublishing = ctrl.isPublishing,
+            isSubmittingComment = ctrl.isSubmittingComment,
             uploadProgressText = ctrl.uploadProgressText,
             message = ctrl.message,
             errorMessage = ctrl.errorMessage
@@ -365,10 +403,13 @@ class DiaryViewModel @Inject constructor(
         isPrivate: Boolean,
         diaryDate: String,
         pinId: String = "",
-        onDone: () -> Unit
+        pinned: Boolean = false,
+        voiceFile: File? = null,
+        voiceDuration: Int = 0,
+        onDone: (String) -> Unit
     ) {
-        if (content.isBlank() && imageUris.isEmpty()) {
-            controlState.update { it.copy(errorMessage = "写点文字或选几张照片吧") }
+        if (content.isBlank() && imageUris.isEmpty() && voiceFile == null) {
+            controlState.update { it.copy(errorMessage = "写点文字、选张照片或录段语音吧") }
             return
         }
 
@@ -389,10 +430,13 @@ class DiaryViewModel @Inject constructor(
                 visibility = if (isPrivate) "private" else "couple",
                 diaryDate = diaryDate,
                 pinId = pinId,
+                pinned = pinned,
+                voiceFile = voiceFile,
+                voiceDuration = voiceDuration,
                 onProgress = { progress ->
                     controlState.update { it.copy(uploadProgressText = progress) }
                 }
-            ).onSuccess {
+            ).onSuccess { createdId ->
                 controlState.update {
                     it.copy(
                         isPublishing = false,
@@ -400,7 +444,7 @@ class DiaryViewModel @Inject constructor(
                         message = "日记已发布"
                     )
                 }
-                onDone()
+                onDone(createdId)
             }.onFailure { throwable ->
                 controlState.update {
                     it.copy(
@@ -423,10 +467,20 @@ class DiaryViewModel @Inject constructor(
         isPrivate: Boolean,
         diaryDate: String,
         pinId: String = "",
+        pinned: Boolean = false,
+        existingVoiceUrl: String = "",
+        existingVoiceDuration: Int = 0,
+        newVoiceFile: File? = null,
+        newVoiceDuration: Int = 0,
         onDone: () -> Unit
     ) {
-        if (content.isBlank() && existingImages.isEmpty() && newImageUris.isEmpty()) {
-            controlState.update { it.copy(errorMessage = "写点文字或选几张照片吧") }
+        if (content.isBlank() &&
+            existingImages.isEmpty() &&
+            newImageUris.isEmpty() &&
+            existingVoiceUrl.isBlank() &&
+            newVoiceFile == null
+        ) {
+            controlState.update { it.copy(errorMessage = "写点文字、选张照片或录段语音吧") }
             return
         }
 
@@ -449,6 +503,11 @@ class DiaryViewModel @Inject constructor(
                 visibility = if (isPrivate) "private" else "couple",
                 diaryDate = diaryDate,
                 pinId = pinId,
+                pinned = pinned,
+                existingVoiceUrl = existingVoiceUrl,
+                existingVoiceDuration = existingVoiceDuration,
+                newVoiceFile = newVoiceFile,
+                newVoiceDuration = newVoiceDuration,
                 onProgress = { progress ->
                     controlState.update { it.copy(uploadProgressText = progress) }
                 }
@@ -491,17 +550,24 @@ class DiaryViewModel @Inject constructor(
         diaryId: String,
         content: String,
         imageUris: List<Uri> = emptyList(),
+        replyToName: String = "",
         onDone: () -> Unit
     ) {
+        if (controlState.value.isSubmittingComment) return
         if (content.isBlank() && imageUris.isEmpty()) return
+        controlState.update { it.copy(isSubmittingComment = true, errorMessage = null) }
         viewModelScope.launch {
-            diaryRepository.addComment(diaryId, content, imageUris)
-                .onSuccess { onDone() }
-                .onFailure { throwable ->
-                    controlState.update {
-                        it.copy(errorMessage = NetworkErrorMapper.toMessage(throwable))
+            try {
+                diaryRepository.addComment(diaryId, content, imageUris, replyToName)
+                    .onSuccess { onDone() }
+                    .onFailure { throwable ->
+                        controlState.update {
+                            it.copy(errorMessage = NetworkErrorMapper.toMessage(throwable))
+                        }
                     }
-                }
+            } finally {
+                controlState.update { it.copy(isSubmittingComment = false) }
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package com.er.forever.core.network.dto
 
+import com.er.forever.core.model.BucketCategoryItem
 import com.er.forever.core.model.CustomMoodItem
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -63,7 +64,12 @@ data class UserDto(
     val couple: String = "",
     val birthday: String = "",
     @SerialName("birthday_lunar") val birthdayLunar: Boolean = false,
-    @SerialName("is_bot") val isBot: Boolean = false
+    @SerialName("is_bot") val isBot: Boolean = false,
+    @SerialName("is_pro") val isPro: Boolean = false,
+    @SerialName("badge_text") val badgeText: String = "",
+    @SerialName("equipped_badge") val equippedBadge: String = "",
+    @SerialName("pro_badge_style") val proBadgeStyle: String = "",
+    val created: String = ""
 )
 
 @Serializable
@@ -84,14 +90,16 @@ data class CoupleDto(
     @SerialName("is_bot_partner") val isBotPartner: Boolean = false,
     @SerialName("custom_moods") val customMoods: List<CustomMoodItem> = emptyList(),
     @SerialName("diary_mood_tags") val diaryMoodTags: List<String> = emptyList(),
-    @SerialName("diary_weather_tags") val diaryWeatherTags: List<String> = emptyList()
+    @SerialName("diary_weather_tags") val diaryWeatherTags: List<String> = emptyList(),
+    @SerialName("bucket_categories") val bucketCategories: List<BucketCategoryItem> = emptyList()
 )
 
 @Serializable
 data class UpdateCustomTagsRequest(
     @SerialName("custom_moods") val customMoods: List<CustomMoodItem>? = null,
     @SerialName("diary_mood_tags") val diaryMoodTags: List<String>? = null,
-    @SerialName("diary_weather_tags") val diaryWeatherTags: List<String>? = null
+    @SerialName("diary_weather_tags") val diaryWeatherTags: List<String>? = null,
+    @SerialName("bucket_categories") val bucketCategories: List<BucketCategoryItem>? = null
 )
 
 @Serializable
@@ -118,14 +126,20 @@ data class PartnerSummaryDto(
     @SerialName("avatar_key") val avatarKey: String = "",
     val birthday: String = "",
     @SerialName("birthday_lunar") val birthdayLunar: Boolean = false,
-    @SerialName("is_bot") val isBot: Boolean = false
+    @SerialName("is_bot") val isBot: Boolean = false,
+    @SerialName("is_pro") val isPro: Boolean = false,
+    @SerialName("badge_text") val badgeText: String = "",
+    @SerialName("equipped_badge") val equippedBadge: String = "",
+    @SerialName("pro_badge_style") val proBadgeStyle: String = ""
 )
 
 @Serializable
 data class UpdateProfileRequest(
     val nickname: String,
     val birthday: String,
-    @SerialName("birthday_lunar") val birthdayLunar: Boolean
+    @SerialName("birthday_lunar") val birthdayLunar: Boolean,
+    @SerialName("equipped_badge") val equippedBadge: String? = null,
+    @SerialName("pro_badge_style") val proBadgeStyle: String? = null
 )
 
 @Serializable
@@ -165,7 +179,13 @@ data class CoupleMeResponse(
     val paired: Boolean = false,
     val restored: Boolean = false,
     val couple: CoupleDto? = null,
-    val partner: PartnerSummaryDto? = null
+    val partner: PartnerSummaryDto? = null,
+    @SerialName("self_is_pro") val selfIsPro: Boolean? = null,
+    @SerialName("self_badge_text") val selfBadgeText: String? = null,
+    @SerialName("self_equipped_badge") val selfEquippedBadge: String? = null,
+    @SerialName("self_pro_badge_style") val selfProBadgeStyle: String? = null,
+    @SerialName("self_created") val selfCreated: String? = null,
+    @SerialName("trial_notice_enabled") val trialNoticeEnabled: Boolean? = null
 )
 
 @Serializable

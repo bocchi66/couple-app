@@ -24,17 +24,24 @@ export function createAnniversary(payload: {
   is_lunar: boolean
   yearly: boolean
   pinned: boolean
+  is_milestone?: boolean
   sort_order?: number
 }) {
   return http.post<AnniversaryRecord>('/api/collections/anniversaries/records', {
     ...payload,
+    is_milestone: Boolean(payload.is_milestone),
     sort_order: payload.sort_order ?? 0,
   })
 }
 
 export function updateAnniversary(
   id: string,
-  payload: Partial<Pick<AnniversaryRecord, 'title' | 'date' | 'is_lunar' | 'yearly' | 'pinned' | 'sort_order'>>
+  payload: Partial<
+    Pick<
+      AnniversaryRecord,
+      'title' | 'date' | 'is_lunar' | 'yearly' | 'pinned' | 'is_milestone' | 'sort_order'
+    >
+  >
 ) {
   return http.patch<AnniversaryRecord>(`/api/collections/anniversaries/records/${id}`, {
     ...payload,
@@ -87,18 +94,49 @@ export function listAnnouncements() {
     '/api/collections/announcements/records',
     {
       perPage: 50,
-      sort: '-created',
+      sort: '-pinned,-created',
       filter: 'published = true',
     }
   )
 }
 
-export function resolveAnnouncementImageUrl(item: AnnouncementRecord): string {
-  const url = (item.image_url || '').trim()
-  if (url.startsWith('http')) return url
-  const fileName = (item.image || '').trim()
-  if (fileName) {
-    return `${getApiBaseUrl()}/api/files/announcements/${item.id}/${fileName}`
+export function resolveAnnouncementImageUrls(item: AnnouncementRecord): string[] {
+  const result: string[] = []
+  const pushUnique = (u: string) => {
+    const clean = u.trim()
+    if (clean && !result.includes(clean)) {
+      result.push(clean)
+    }
   }
-  return ''
+
+  const baseUrl = getApiBaseUrl()
+  if (Array.isArray(item.images)) {
+    for (const fileName of item.images) {
+      const name = String(fileName || '').trim()
+      if (name) {
+        pushUnique(`${baseUrl}/api/files/announcements/${item.id}/${name}`)
+      }
+    }
+  }
+
+  const singleFile = (item.image || '').trim()
+  if (singleFile) {
+    pushUnique(`${baseUrl}/api/files/announcements/${item.id}/${singleFile}`)
+  }
+
+  const rawUrls = (item.image_url || '').trim()
+  if (rawUrls) {
+    const parts = rawUrls.split(/[\r\n,，;；\s]+/)
+    for (const part of parts) {
+      if (/^https?:\/\//i.test(part.trim())) {
+        pushUnique(part.trim())
+      }
+    }
+  }
+
+  return result
+}
+
+export function resolveAnnouncementImageUrl(item: AnnouncementRecord): string {
+  return resolveAnnouncementImageUrls(item)[0] || ''
 }

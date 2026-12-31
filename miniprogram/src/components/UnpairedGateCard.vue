@@ -1,4 +1,22 @@
+<script lang="ts">
+export default {
+  options: {
+    styleIsolation: 'shared',
+  },
+}
+</script>
+
 <script setup lang="ts">
+import { useI18n } from '@/composables/useI18n'
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
+const { t } = useI18n()
+
+function goLogin() {
+  uni.navigateTo({ url: '/pages/login/index' })
+}
+
 function goPairing() {
   uni.reLaunch({ url: '/pages/pairing/index' })
 }
@@ -9,21 +27,31 @@ function goProfile() {
 </script>
 
 <template>
-  <view class="er-card gate-card">
-    <text class="gate-badge">未绑定模式</text>
-    <text class="gate-title">完成伴侣配对后解锁双人空间</text>
-    <text class="gate-desc">
-      你当前处于未绑定浏览状态，仅「我的」页面开放修改个人信息。生成或输入 6 位邀请码绑定伴侣后，即可开启首页计时、日记、足迹地图与家的全部能力。
-    </text>
+  <view v-if="!authStore.isLoggedIn" class="er-card gate-card">
+    <text class="gate-badge">{{ t('gate.guestBadge') }}</text>
+    <text class="gate-title">{{ t('gate.guestTitle') }}</text>
+    <text class="gate-desc">{{ t('gate.guestDesc') }}</text>
     <view class="gate-actions">
-      <wd-button type="primary" block @click="goPairing">去配对</wd-button>
-      <wd-button plain block @click="goProfile">前往「我的」</wd-button>
+      <wd-button type="primary" block @click="goLogin">{{ t('gate.loginNow') }}</wd-button>
+      <wd-button plain block @click="goProfile">{{ t('gate.goProfile') }}</wd-button>
+    </view>
+  </view>
+
+  <view v-else class="er-card gate-card">
+    <text class="gate-badge">{{ t('gate.unpairedBadge') }}</text>
+    <text class="gate-title">{{ t('gate.unpairedTitle') }}</text>
+    <text class="gate-desc">{{ t('gate.unpairedDesc') }}</text>
+    <view class="gate-actions">
+      <wd-button type="primary" block @click="goPairing">{{ t('gate.goPairing') }}</wd-button>
+      <wd-button plain block @click="goProfile">{{ t('gate.goProfile') }}</wd-button>
     </view>
   </view>
 </template>
 
 <style lang="scss" scoped>
 .gate-card {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 18rpx;

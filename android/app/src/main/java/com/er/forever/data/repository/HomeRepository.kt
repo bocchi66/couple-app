@@ -140,6 +140,8 @@ class HomeRepository @Inject constructor(
                         date = it.date,
                         isLunar = it.isLunar,
                         yearly = it.yearly,
+                        countMode = it.countMode.ifBlank { DateCalculator.COUNT_MODE_COUNTDOWN },
+                        isMilestone = it.isMilestone,
                         pinned = it.pinned,
                         sortOrder = it.sortOrder
                     )
@@ -250,6 +252,25 @@ class HomeRepository @Inject constructor(
                 diaryWeatherTagsJson = PersonalizationDefaults.encodeStringTags(couple.diaryWeatherTags)
             )
         )
+        runCatching {
+            val anns = api.listAnniversaries().items
+            homeDao.replaceAnniversaries(
+                anns.map {
+                    AnniversaryEntity(
+                        id = it.id,
+                        couple = it.couple,
+                        title = it.title,
+                        date = it.date,
+                        isLunar = it.isLunar,
+                        yearly = it.yearly,
+                        countMode = it.countMode.ifBlank { DateCalculator.COUNT_MODE_COUNTDOWN },
+                        isMilestone = it.isMilestone,
+                        pinned = it.pinned,
+                        sortOrder = it.sortOrder
+                    )
+                }
+            )
+        }
         syncWidgetSnapshot()
     }
 
@@ -259,10 +280,18 @@ class HomeRepository @Inject constructor(
         date: String,
         isLunar: Boolean,
         yearly: Boolean,
+        countMode: String = DateCalculator.COUNT_MODE_COUNTDOWN,
+        isMilestone: Boolean = false,
         pinned: Boolean,
         sortOrder: Int
     ): Result<Unit> = runCatching {
         val coupleId = resolveCoupleId()
+        val normalizedMode = if (countMode == DateCalculator.COUNT_MODE_COUNTUP) {
+            DateCalculator.COUNT_MODE_COUNTUP
+        } else {
+            DateCalculator.COUNT_MODE_COUNTDOWN
+        }
+        val effectiveYearly = yearly
         val existingList = homeDao.observeAnniversaries().first()
         val oldItem = existingId?.let { id -> existingList.firstOrNull { it.id == id } }
         val resolvedSortOrder = if (oldItem != null && oldItem.pinned == pinned && sortOrder > 0) {
@@ -277,7 +306,9 @@ class HomeRepository @Inject constructor(
             title = title.trim(),
             date = date.trim(),
             isLunar = isLunar,
-            yearly = yearly,
+            yearly = effectiveYearly,
+            countMode = normalizedMode,
+            isMilestone = isMilestone,
             pinned = pinned,
             sortOrder = resolvedSortOrder
         )
@@ -295,6 +326,8 @@ class HomeRepository @Inject constructor(
                     date = saved.date,
                     isLunar = saved.isLunar,
                     yearly = saved.yearly,
+                    countMode = saved.countMode.ifBlank { normalizedMode },
+                    isMilestone = saved.isMilestone,
                     pinned = saved.pinned,
                     sortOrder = saved.sortOrder
                 )
@@ -379,20 +412,14 @@ class HomeRepository @Inject constructor(
                 rawDate = it.date,
                 isLunar = it.isLunar,
                 yearly = it.yearly,
+                countMode = it.countMode,
+                isMilestone = it.isMilestone,
                 pinned = it.pinned,
                 sortOrder = it.sortOrder,
                 today = today
             )
         }
-        val milestoneItems = startDate?.let { DateCalculator.upcomingMilestones(it, today) }
-            .orEmpty()
-            .filter { ms ->
-                customItems.none { c ->
-                    c.nextSolarDate == ms.nextSolarDate || c.title == ms.title
-                }
-            }
-
-        val nextEvent = (customItems + milestoneItems)
+        val nextEvent = customItems
             .filter { it.daysRemaining >= 0 }
             .minByOrNull { it.daysRemaining }
 
@@ -411,21 +438,35 @@ class HomeRepository @Inject constructor(
     suspend fun fetchAnnouncements(): Result<List<AnnouncementItem>> = runCatching {
         val baseUrl = sessionManager.sessionFlow.first().baseUrl
         api.listAnnouncements().items.map { dto ->
-            val resolvedImg = dto.imageUrl.trim().ifBlank {
+            val merged = buildList {
+                dto.imageUrl
+                    .split(Regex("(?=https?://)", RegexOption.IGNORE_CASE))
+                    .flatMap { chunk -> chunk.split(Regex("""[\r\n,，;；\s"'<>\[\]]+""")) }
+                    .map { it.trim().trimEnd(',', '，', ';', '；') }
+                    .filter {
+                        it.startsWith("http://", ignoreCase = true) ||
+                            it.startsWith("https://", ignoreCase = true)
+                    }
+                    .forEach { add(it) }
                 if (dto.image.isNotBlank()) {
-                    "${baseUrl}api/files/announcements/${dto.id}/${dto.image}"
-                } else {
-                    ""
+                    add("${baseUrl}api/files/announcements/${dto.id}/${dto.image}")
                 }
-            }
+                dto.images.orEmpty().forEach { fileName ->
+                    if (fileName.isNotBlank()) {
+                        add("${baseUrl}api/files/announcements/${dto.id}/$fileName")
+                    }
+                }
+            }.distinct()
             AnnouncementItem(
                 id = dto.id,
                 title = dto.title,
                 content = dto.content,
-                imageUrl = resolvedImg,
+                imageUrl = merged.firstOrNull().orEmpty(),
+                imageUrls = merged,
+                pinned = dto.pinned,
                 created = dto.created
             )
-        }
+        }.sortedWith(compareByDescending<AnnouncementItem> { it.pinned }.thenByDescending { it.created })
     }
 
     suspend fun markAnnouncementsRead(ids: Collection<String>) {
@@ -438,5 +479,7 @@ data class AnnouncementItem(
     val title: String,
     val content: String,
     val imageUrl: String,
+    val imageUrls: List<String> = emptyList(),
+    val pinned: Boolean = false,
     val created: String
 )

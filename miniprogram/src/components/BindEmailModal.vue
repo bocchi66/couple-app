@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { sendEmailCode } from '@/api/auth'
+import LegalAgreementModal from '@/components/LegalAgreementModal.vue'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 
@@ -22,6 +24,7 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
+const { t } = useI18n()
 
 const popupVisible = computed({
   get: () => props.modelValue,
@@ -37,6 +40,31 @@ const loading = ref(false)
 const sendingCode = ref(false)
 const countdown = ref(0)
 let timer: ReturnType<typeof setInterval> | null = null
+const agreed = ref(false)
+const showLegalModal = ref(false)
+const legalDocType = ref<'terms' | 'privacy'>('privacy')
+
+function openLegalDoc(docType: 'terms' | 'privacy') {
+  legalDocType.value = docType
+  showLegalModal.value = true
+}
+
+function ensureAgreed(onConfirm?: () => void): boolean {
+  if (agreed.value) return true
+  uni.showModal({
+    title: t('legal.modalTitle'),
+    content: t('legal.modalContentBind'),
+    confirmText: t('legal.agreeContinue'),
+    cancelText: t('legal.disagree'),
+    confirmColor: themeStore.activePalette.primaryDark,
+    success: (res) => {
+      if (!res.confirm) return
+      agreed.value = true
+      onConfirm?.()
+    },
+  })
+  return false
+}
 
 onUnmounted(() => {
   if (timer) {
@@ -58,9 +86,10 @@ function startCountdown() {
 }
 
 async function handleSendCode() {
+  if (!ensureAgreed(() => handleSendCode())) return
   const trimmed = email.value.trim().toLowerCase()
   if (!trimmed || !trimmed.includes('@')) {
-    uni.showToast({ title: '请输入有效的邮箱地址', icon: 'none' })
+    uni.showToast({ title: t('login.invalidEmail'), icon: 'none' })
     return
   }
   if (sendingCode.value || countdown.value > 0) return
@@ -68,10 +97,10 @@ async function handleSendCode() {
   sendingCode.value = true
   try {
     const res = await sendEmailCode('bind_email', trimmed)
-    uni.showToast({ title: res.message || '验证码已发送', icon: 'none' })
+    uni.showToast({ title: res.message || t('login.codeSent'), icon: 'none' })
     startCountdown()
   } catch (err) {
-    const message = err instanceof Error ? err.message : '发送验证码失败'
+    const message = err instanceof Error ? err.message : t('login.codeFail')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     sendingCode.value = false
@@ -79,33 +108,34 @@ async function handleSendCode() {
 }
 
 async function handleSubmit() {
+  if (!ensureAgreed(() => handleSubmit())) return
   if (loading.value) return
   const trimmedEmail = email.value.trim().toLowerCase()
   if (!trimmedEmail || !trimmedEmail.includes('@')) {
-    uni.showToast({ title: '请输入有效的邮箱地址', icon: 'none' })
+    uni.showToast({ title: t('login.invalidEmail'), icon: 'none' })
     return
   }
 
   if (mode.value === 'merge_existing') {
     if (authStore.isPaired) {
-      uni.showToast({ title: '当前账号已绑定伴侣，请先解绑后再关联旧账号', icon: 'none' })
+      uni.showToast({ title: t('bind.needUnbind'), icon: 'none' })
       return
     }
     if (!password.value) {
-      uni.showToast({ title: '请输入已有账号的密码', icon: 'none' })
+      uni.showToast({ title: t('bind.needOldPwd'), icon: 'none' })
       return
     }
   } else {
     if (!/^\d{6}$/.test(code.value.trim())) {
-      uni.showToast({ title: '请输入 6 位邮箱验证码', icon: 'none' })
+      uni.showToast({ title: t('login.needCode'), icon: 'none' })
       return
     }
     if (password.value.length < 8) {
-      uni.showToast({ title: '密码长度至少需要 8 位', icon: 'none' })
+      uni.showToast({ title: t('login.pwdMin'), icon: 'none' })
       return
     }
     if (password.value !== passwordConfirm.value) {
-      uni.showToast({ title: '两次输入的密码不一致', icon: 'none' })
+      uni.showToast({ title: t('login.pwdMismatch'), icon: 'none' })
       return
     }
   }
@@ -122,11 +152,11 @@ async function handleSubmit() {
             code: code.value.trim(),
           })
 
-    uni.showToast({ title: res.message || '绑定成功', icon: 'success' })
+    uni.showToast({ title: res.message || t('bind.success'), icon: 'success' })
     popupVisible.value = false
     emit('success', { merged: res.merged })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '绑定失败，请稍后重试'
+    const message = err instanceof Error ? err.message : t('bind.fail')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     loading.value = false
@@ -147,10 +177,8 @@ function handleSkip() {
     custom-style="width: 650rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
   >
     <view class="modal-wrap" :style="themeStore.themeStyleVars">
-      <text class="modal-title">绑定或关联邮箱账号</text>
-      <text class="modal-subtitle">
-        关联已有 Android 邮箱可同步历史数据；新用户也可绑定正式邮箱作为备用登录方式。
-      </text>
+      <text class="modal-title">{{ t('bind.title') }}</text>
+      <text class="modal-subtitle">{{ t('bind.subtitle') }}</text>
 
       <view class="mode-tabs">
         <view
@@ -158,19 +186,19 @@ function handleSkip() {
           :class="{ active: mode === 'merge_existing' }"
           @click="mode = 'merge_existing'"
         >
-          关联已有账号
+          {{ t('bind.tabMerge') }}
         </view>
         <view
           class="mode-tab"
           :class="{ active: mode === 'set_email' }"
           @click="mode = 'set_email'"
         >
-          绑定新邮箱
+          {{ t('bind.tabSet') }}
         </view>
       </view>
 
       <view v-if="mode === 'merge_existing' && authStore.isPaired" class="warn-box">
-        <text class="warn-text">当前微信账号已绑定伴侣，如需合并已有 Android 账号，请先在「我的」中解除绑定。</text>
+        <text class="warn-text">{{ t('bind.pairedWarn') }}</text>
       </view>
 
       <view class="form-group">
@@ -178,7 +206,7 @@ function handleSkip() {
           v-model="email"
           class="er-input"
           type="text"
-          placeholder="请输入邮箱地址"
+          :placeholder="t('bind.emailPlaceholder')"
         />
 
         <view v-if="mode === 'set_email'" class="code-row">
@@ -187,7 +215,7 @@ function handleSkip() {
             class="er-input code-input"
             type="number"
             maxlength="6"
-            placeholder="6 位验证码"
+            :placeholder="t('login.codePlaceholder')"
           />
           <wd-button
             size="small"
@@ -196,7 +224,7 @@ function handleSkip() {
             :disabled="countdown > 0"
             @click="handleSendCode"
           >
-            {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+            {{ countdown > 0 ? `${countdown}s` : t('login.getCode') }}
           </wd-button>
         </view>
 
@@ -204,7 +232,7 @@ function handleSkip() {
           v-model="password"
           class="er-input"
           password
-          :placeholder="mode === 'merge_existing' ? '请输入该邮箱账号密码' : '设置密码（至少 8 位）'"
+          :placeholder="mode === 'merge_existing' ? t('bind.mergePwdPlaceholder') : t('bind.setPwdPlaceholder')"
         />
 
         <input
@@ -212,20 +240,34 @@ function handleSkip() {
           v-model="passwordConfirm"
           class="er-input"
           password
-          placeholder="再次确认密码"
+          :placeholder="t('bind.pwdConfirmPlaceholder')"
         />
+      </view>
+
+      <view class="agree-row">
+        <view class="agree-check" :class="{ checked: agreed }" @click="agreed = !agreed">
+          <text v-if="agreed" class="agree-tick">✓</text>
+        </view>
+        <view class="agree-text-wrap">
+          <text class="agree-text" @click="agreed = !agreed">{{ t('legal.agreePrefix') }}</text>
+          <text class="agree-link" @click="openLegalDoc('terms')">{{ t('legal.termsTitle') }}</text>
+          <text class="agree-text">{{ t('legal.agreeAnd') }}</text>
+          <text class="agree-link" @click="openLegalDoc('privacy')">{{ t('legal.privacyTitle') }}</text>
+        </view>
       </view>
 
       <view class="action-col">
         <wd-button type="primary" block :loading="loading" @click="handleSubmit">
-          {{ mode === 'merge_existing' ? '验证并关联已有账号' : '确认绑定邮箱' }}
+          {{ mode === 'merge_existing' ? t('bind.submitMerge') : t('bind.submitSet') }}
         </wd-button>
 
-        <view v-if="showSkip" class="skip-btn" @click="handleSkip">
-          暂不绑定，先去配对
+        <view class="skip-btn" @click="handleSkip">
+          {{ showSkip ? t('bind.skipPairing') : t('common.cancel') }}
         </view>
       </view>
     </view>
+
+    <LegalAgreementModal v-model="showLegalModal" :doc-type="legalDocType" />
   </wd-popup>
 </template>
 
@@ -322,5 +364,55 @@ function handleSkip() {
   font-size: 26rpx;
   color: var(--er-text-muted);
   padding: 12rpx 0;
+}
+
+.agree-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+}
+
+.agree-check {
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 10rpx;
+  border: 2rpx solid var(--er-border);
+  background-color: var(--er-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 4rpx;
+
+  &.checked {
+    background-color: var(--er-primary-dark);
+    border-color: var(--er-primary-dark);
+  }
+}
+
+.agree-tick {
+  font-size: 22rpx;
+  color: #ffffff;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.agree-text-wrap {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  line-height: 1.5;
+}
+
+.agree-text {
+  font-size: 22rpx;
+  color: var(--er-text-muted);
+}
+
+.agree-link {
+  font-size: 22rpx;
+  color: var(--er-primary-dark);
+  font-weight: 600;
 }
 </style>

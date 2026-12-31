@@ -10,6 +10,8 @@ RUN apk add --no-cache \
     && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
     && echo "Asia/Shanghai" > /etc/timezone
 
+ENV TZ=Asia/Shanghai
+
 WORKDIR /pb
 
 RUN wget -q "https://er-1253702245.cos.ap-beijing.myqcloud.com/pocketbase_0.40.6_linux_amd64.zip" -O /tmp/pb.zip \

@@ -28,9 +28,7 @@ export function parseCustomMoods(raw?: unknown[]): MoodOption[] {
 
 export function getAllMoodOptions(customRaw?: unknown[]): MoodOption[] {
   const custom = parseCustomMoods(customRaw)
-  const existingKeys = new Set(DEFAULT_MOOD_OPTIONS.map((item) => item.key))
-  const extra = custom.filter((item) => !existingKeys.has(item.key))
-  return [...DEFAULT_MOOD_OPTIONS, ...extra]
+  return custom.length > 0 ? custom : DEFAULT_MOOD_OPTIONS
 }
 
 export function findMoodOption(key: string, customRaw?: unknown[]): MoodOption | undefined {

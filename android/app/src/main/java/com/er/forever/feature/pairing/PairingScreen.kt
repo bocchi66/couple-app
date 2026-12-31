@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.er.forever.core.i18n.LocalAppStrings
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -67,6 +68,7 @@ fun PairingScreen(
     onLogout: () -> Unit,
     viewModel: PairingViewModel = hiltViewModel()
 ) {
+    val s = LocalAppStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -96,18 +98,18 @@ fun PairingScreen(
             ) {
                 Column {
                     Text(
-                        text = "绑定彼此",
+                        text = s.pairingTitle,
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "只需一方生成邀请码，另一方输入即可完成配对",
+                        text = s.pairingSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 TextButton(onClick = onLogout) {
-                    Text("退出登录")
+                    Text(s.logout)
                 }
             }
 
@@ -124,7 +126,7 @@ fun PairingScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "邀请 TA 加入",
+                        text = s.inviteCardTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -154,7 +156,7 @@ fun PairingScreen(
                                     onClick = {
                                         clipboard.setText(AnnotatedString(state.myInviteCode))
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("邀请码已复制")
+                                            snackbarHostState.showSnackbar(s.inviteCopied)
                                         }
                                     }
                                 ) {
@@ -178,7 +180,7 @@ fun PairingScreen(
                             modifier = Modifier.weight(1f),
                             shape = MaterialTheme.shapes.medium
                         ) {
-                            Text(if (state.myInviteCode.isBlank()) "生成邀请码" else "刷新邀请码")
+                            Text(if (state.myInviteCode.isBlank()) s.generateInvite else s.refreshInvite)
                         }
                         OutlinedButton(
                             onClick = { viewModel.refreshStatus(onPaired = onPairedSuccess) },
@@ -190,7 +192,7 @@ fun PairingScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Text(" 检查状态")
+                            Text(" ${s.checkStatus}")
                         }
                     }
                 }
@@ -209,27 +211,27 @@ fun PairingScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "输入 TA 的邀请码",
+                        text = s.joinCardTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     OutlinedTextField(
                         value = state.partnerCodeInput,
                         onValueChange = viewModel::updatePartnerCode,
-                        label = { Text("6 位邀请码") },
+                        label = { Text(s.inviteCodeLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = state.startDateInput,
                         onValueChange = viewModel::updateStartDate,
-                        label = { Text("在一起的日期（可选，如 2024-05-20）") },
+                        label = { Text(s.startDateOptionalLabel) },
                         singleLine = true,
                         trailingIcon = {
                             IconButton(onClick = { showDatePicker = true }) {
                                 Icon(
                                     imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = "选择日期",
+                                    contentDescription = s.selectDate,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -251,7 +253,7 @@ fun PairingScreen(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Text("绑定并开始")
+                            Text(s.bindAndStart)
                         }
                     }
                 }
@@ -287,7 +289,7 @@ fun PairingScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "或：设置为人机伴侣（单人体验）",
+                        text = s.botCardTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -295,7 +297,7 @@ fun PairingScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(false to "新建人机", true to "邮箱恢复原人机").forEach { (isRestore, label) ->
+                        listOf(false to s.botTabCreate, true to s.botTabRestore).forEach { (isRestore, label) ->
                             val selected = botRestoreMode == isRestore
                             Box(
                                 modifier = Modifier
@@ -321,14 +323,14 @@ fun PairingScreen(
 
                     if (!botRestoreMode) {
                         Text(
-                            text = "输入人机昵称即可自动配对进入，头像可在配对后前往「我的」页面设置。",
+                            text = s.botCreateDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = botNickname,
                             onValueChange = { botNickname = it.take(40) },
-                            label = { Text("人机昵称") },
+                            label = { Text(s.botNicknameLabel) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -344,19 +346,19 @@ fun PairingScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium
                         ) {
-                            Text("创建人机并自动配对进入")
+                            Text(s.botCreateButton)
                         }
                     } else {
                         Text(
-                            text = "输入此前绑定过并保存的人机邮箱地址，可恢复原人机与全部历史数据。",
+                            text = s.botRestoreDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = botEmailInput,
                             onValueChange = { botEmailInput = it.trim() },
-                            label = { Text("已绑定的人机邮箱") },
-                            placeholder = { Text("例如 bot_xxx@bot.local") },
+                            label = { Text(s.botEmailLabel) },
+                            placeholder = { Text(s.botEmailPlaceholder) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -372,7 +374,7 @@ fun PairingScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium
                         ) {
-                            Text("验证邮箱并恢复原人机")
+                            Text(s.botRestoreButton)
                         }
                     }
                 }
@@ -383,7 +385,7 @@ fun PairingScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium
             ) {
-                Text("暂不绑定邀请码，先进入 APP（仅可修改个人信息）")
+                Text(s.skipPairingButton)
             }
         }
     }

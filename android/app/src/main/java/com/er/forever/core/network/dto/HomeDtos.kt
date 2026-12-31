@@ -29,6 +29,8 @@ data class AnniversaryDto(
     val date: String = "",
     @SerialName("is_lunar") val isLunar: Boolean = false,
     val yearly: Boolean = true,
+    @SerialName("count_mode") val countMode: String = "countdown",
+    @SerialName("is_milestone") val isMilestone: Boolean = false,
     val pinned: Boolean = false,
     @SerialName("sort_order") val sortOrder: Int = 0
 )
@@ -40,6 +42,8 @@ data class SaveAnniversaryRequest(
     val date: String,
     @SerialName("is_lunar") val isLunar: Boolean,
     val yearly: Boolean,
+    @SerialName("count_mode") val countMode: String = "countdown",
+    @SerialName("is_milestone") val isMilestone: Boolean = false,
     val pinned: Boolean = false,
     @SerialName("sort_order") val sortOrder: Int = 0
 )
@@ -74,8 +78,10 @@ data class AnnouncementDto(
     val title: String = "",
     val content: String = "",
     val image: String = "",
+    val images: List<String>? = emptyList(),
     @SerialName("image_url") val imageUrl: String = "",
     val published: Boolean = false,
+    val pinned: Boolean = false,
     val created: String = "",
     val updated: String = ""
 )

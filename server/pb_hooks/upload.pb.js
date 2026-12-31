@@ -402,14 +402,20 @@ routerAdd("POST", "/api/upload/sign", (e) => {
     const provider = (env("STORAGE_PROVIDER") || "tencent").toLowerCase();
     const body = e.requestInfo().body || {};
     const rawExt = String(body.ext || "jpg").trim().toLowerCase();
-    const ext = ["jpg", "jpeg", "png", "webp", "mp4"].includes(rawExt) ? rawExt : "jpg";
+    const ext = ["jpg", "jpeg", "png", "webp", "mp4", "m4a", "aac", "mp3"].includes(rawExt) ? rawExt : "jpg";
     const contentType = ext === "mp4"
         ? "video/mp4"
-        : ext === "png"
-            ? "image/png"
-            : ext === "webp"
-                ? "image/webp"
-                : "image/jpeg";
+        : ext === "m4a"
+            ? "audio/mp4"
+            : ext === "aac"
+                ? "audio/aac"
+                : ext === "mp3"
+                    ? "audio/mpeg"
+                    : ext === "png"
+                        ? "image/png"
+                        : ext === "webp"
+                            ? "image/webp"
+                            : "image/jpeg";
 
     const now = new Date();
     const yyyy = now.getFullYear();
@@ -442,5 +448,35 @@ routerAdd("POST", "/api/upload/sign", (e) => {
         upload_url: signed.uploadUrl,
         public_url: signed.publicUrl,
         content_type: contentType,
+    });
+}, $apis.requireAuth());
+
+// POST /api/upload/audit
+// 客户端直传 COS 后同步触发数据万象图片内容审核，若违规或已被冻结则立即删除对象并拦截展示
+routerAdd("POST", "/api/upload/audit", (e) => {
+    const auth = e.auth;
+    if (!auth) {
+        return e.unauthorizedError("请先登录", null);
+    }
+
+    const coupleId = auth.getString("couple");
+    if (!coupleId) {
+        return e.badRequestError("请先完成伴侣绑定", null);
+    }
+
+    const body = e.requestInfo().body || {};
+    const key = String(body.key || "").trim();
+    if (!key || !key.startsWith(`${coupleId}/`)) {
+        return e.badRequestError("无效的文件标识", null);
+    }
+
+    const storage = require(__hooks + "/storage_helper.js");
+    const result = storage.auditCosImageSync($app, key);
+
+    return e.json(200, {
+        ok: true,
+        passed: Boolean(result.passed),
+        skipped: Boolean(result.skipped),
+        message: result.message || "",
     });
 }, $apis.requireAuth());

@@ -24,8 +24,8 @@ android {
         applicationId = "com.er.forever"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.2.0"
+        versionCode = 12
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DEFAULT_BASE_URL", "\"$defaultBaseUrl\"")
@@ -119,5 +119,6 @@ dependencies {
     implementation(libs.androidx.glance.material3)
     implementation(libs.amap.map3d)
     implementation(libs.amap.search)
+    implementation(libs.kyant.backdrop)
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar", "*.aar"))))
 }

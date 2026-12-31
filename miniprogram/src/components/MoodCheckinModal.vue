@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { createMood, updateMood } from '@/api/home'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import type { MoodRecord } from '@/types/api'
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
+const { t } = useI18n()
 
 const popupVisible = computed({
   get: () => props.modelValue,
@@ -45,7 +47,7 @@ async function handleSubmit() {
   const coupleId = authStore.couple?.id
   const userId = authStore.user?.id
   if (!coupleId || !userId) {
-    uni.showToast({ title: '请先登录并完成配对', icon: 'none' })
+    uni.showToast({ title: t('diaryEdit.needPair'), icon: 'none' })
     return
   }
 
@@ -56,7 +58,7 @@ async function handleSubmit() {
         mood: selectedKey.value,
         note: note.value.trim(),
       })
-      uni.showToast({ title: '今日心情已更新', icon: 'success' })
+      uni.showToast({ title: t('mood.updated'), icon: 'success' })
     } else {
       await createMood({
         couple: coupleId,
@@ -65,12 +67,12 @@ async function handleSubmit() {
         mood: selectedKey.value,
         note: note.value.trim(),
       })
-      uni.showToast({ title: '心情打卡成功', icon: 'success' })
+      uni.showToast({ title: t('mood.saved'), icon: 'success' })
     }
     popupVisible.value = false
     emit('saved')
   } catch (err) {
-    const message = err instanceof Error ? err.message : '打卡失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     saving.value = false
@@ -85,8 +87,7 @@ async function handleSubmit() {
     custom-style="width: 650rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
   >
     <view class="modal-wrap" :style="themeStore.themeStyleVars">
-      <text class="modal-title">{{ existingMood ? '更新今日心情' : '记录今日心情' }}</text>
-      <text class="modal-date">{{ date }}</text>
+      <text class="modal-title">{{ t('mood.title', { date }) }}</text>
 
       <view class="mood-grid">
         <view
@@ -105,11 +106,11 @@ async function handleSubmit() {
         v-model="note"
         class="mood-textarea"
         maxlength="120"
-        placeholder="写一句此刻想对 TA 说的话（可选，最多 120 字）"
+        :placeholder="t('mood.notePlaceholder')"
       />
 
       <wd-button type="primary" block :loading="saving" @click="handleSubmit">
-        {{ existingMood ? '保存心情' : '完成打卡' }}
+        {{ t('mood.saveBtn') }}
       </wd-button>
     </view>
   </wd-popup>

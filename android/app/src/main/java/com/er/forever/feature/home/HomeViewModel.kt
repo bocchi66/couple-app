@@ -14,8 +14,11 @@ import com.er.forever.core.util.CountdownItem
 import com.er.forever.core.util.DateCalculator
 import com.er.forever.data.repository.AnnouncementItem
 import com.er.forever.data.repository.AuthRepository
+import com.er.forever.data.repository.BucketRepository
+import com.er.forever.data.repository.DiaryRepository
 import com.er.forever.data.repository.HomeRepository
 import com.er.forever.data.repository.HouseRepository
+import com.er.forever.data.repository.PinRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +53,12 @@ data class HomeUiState(
     val startDate: String = "",
     val counterMode: CounterDisplayMode = CounterDisplayMode.DAYS,
     val homeCardStyle: HomeCardStyle = HomeCardStyle(),
+    val diaryCount: Int = 0,
+    val pinCount: Int = 0,
+    val completedTodoCount: Int = 0,
+    val bucketTotalCount: Int = 0,
+    val bucketDoneCount: Int = 0,
+    val bucketNextTitle: String = "",
     val homeLayout: List<HomeModuleConfig> = PersonalizationDefaults.DEFAULT_HOME_LAYOUT,
     val moodOptions: List<MoodOption> = MoodCatalog.options,
     val myMood: MoodEntity? = null,
@@ -82,6 +91,9 @@ private data class HomeControlState(
 class HomeViewModel @Inject constructor(
     private val homeRepository: HomeRepository,
     private val houseRepository: HouseRepository,
+    private val diaryRepository: DiaryRepository,
+    private val pinRepository: PinRepository,
+    private val bucketRepository: BucketRepository,
     authRepository: AuthRepository
 ) : ViewModel() {
 
@@ -146,6 +158,8 @@ class HomeViewModel @Inject constructor(
                 rawDate = it.date,
                 isLunar = it.isLunar,
                 yearly = it.yearly,
+                countMode = it.countMode,
+                isMilestone = it.isMilestone,
                 pinned = it.pinned,
                 sortOrder = it.sortOrder,
                 today = today
@@ -157,13 +171,7 @@ class HomeViewModel @Inject constructor(
                 .thenBy { it.daysRemaining < 0 }
                 .thenBy { kotlin.math.abs(it.daysRemaining) }
         )
-        val milestones = startDate?.let { DateCalculator.upcomingMilestones(it, today) }
-            .orEmpty()
-            .filter { ms ->
-                customCountdowns.none { c ->
-                    c.nextSolarDate == ms.nextSolarDate || c.title == ms.title
-                }
-            }
+        val milestones = emptyList<CountdownItem>()
 
         val sortedCountdowns = customCountdowns + milestones
 
@@ -202,16 +210,57 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private data class HomeStatsSummary(
+        val diaryCount: Int,
+        val pinCount: Int,
+        val completedTodoCount: Int,
+        val bucketTotalCount: Int,
+        val bucketDoneCount: Int,
+        val bucketNextTitle: String
+    )
+
+    private val statsFlow = combine(
+        diaryRepository.diariesFlow,
+        pinRepository.pinsFlow,
+        houseRepository.todosFlow,
+        bucketRepository.itemsFlow
+    ) { diaries, pins, todos, buckets ->
+        val nextTitle = buckets.firstOrNull { !it.done }?.let { item ->
+            "${item.icon.ifBlank { "🎯" }} ${item.title}"
+        }.orEmpty()
+        HomeStatsSummary(
+            diaryCount = diaries.size,
+            pinCount = pins.size,
+            completedTodoCount = todos.count { it.done },
+            bucketTotalCount = buckets.size,
+            bucketDoneCount = buckets.count { it.done },
+            bucketNextTitle = nextTitle
+        )
+    }
+
+    private val fullDataFlow = combine(
         dataFlow,
+        statsFlow
+    ) { data, stats ->
+        data.copy(
+            diaryCount = stats.diaryCount,
+            pinCount = stats.pinCount,
+            completedTodoCount = stats.completedTodoCount,
+            bucketTotalCount = stats.bucketTotalCount,
+            bucketDoneCount = stats.bucketDoneCount,
+            bucketNextTitle = stats.bucketNextTitle
+        )
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        fullDataFlow,
         homeRepository.recentActivitiesFlow,
         announcementsFlow,
         dismissedPopupIdsFlow,
         controlState
     ) { data, recentActivities, announcements, dismissedIds, ctrl ->
         val unread = announcements.filter { it.id !in data.readAnnouncementIds }
-        val latest = announcements.firstOrNull()
-        val popup = latest?.takeIf { it.id !in data.readAnnouncementIds && it.id !in dismissedIds }
+        val popup = unread.firstOrNull { it.id !in dismissedIds }
         data.copy(
             counterMode = ctrl.counterMode,
             selectedMoodMonth = ctrl.selectedMoodMonth,
@@ -262,11 +311,14 @@ class HomeViewModel @Inject constructor(
     }
 
     fun changeMoodMonth(deltaMonths: Long) {
-        val next = controlState.value.selectedMoodMonth.plusMonths(deltaMonths)
-        if (next.isAfter(YearMonth.now())) return
-        controlState.update { it.copy(selectedMoodMonth = next) }
+        selectMoodMonth(controlState.value.selectedMoodMonth.plusMonths(deltaMonths))
+    }
+
+    fun selectMoodMonth(target: YearMonth) {
+        if (target.isAfter(YearMonth.now())) return
+        controlState.update { it.copy(selectedMoodMonth = target) }
         viewModelScope.launch {
-            homeRepository.refreshMoodsForMonth(next)
+            homeRepository.refreshMoodsForMonth(target)
         }
     }
 
@@ -274,6 +326,9 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             controlState.update { it.copy(isRefreshing = true, errorMessage = null) }
             launch { refreshAnnouncements() }
+            launch { runCatching { diaryRepository.refreshDiaries() } }
+            launch { runCatching { pinRepository.refreshPins() } }
+            launch { runCatching { houseRepository.refreshAll() } }
             homeRepository.refreshHomeData()
                 .onSuccess {
                     controlState.update { it.copy(isRefreshing = false) }
@@ -360,6 +415,8 @@ class HomeViewModel @Inject constructor(
         date: String,
         isLunar: Boolean,
         yearly: Boolean,
+        countMode: String = DateCalculator.COUNT_MODE_COUNTDOWN,
+        isMilestone: Boolean = false,
         pinned: Boolean,
         sortOrder: Int,
         onDone: () -> Unit
@@ -375,7 +432,7 @@ class HomeViewModel @Inject constructor(
 
         viewModelScope.launch {
             controlState.update { it.copy(isSaving = true, errorMessage = null, message = null) }
-            homeRepository.saveAnniversary(existingId, title, date, isLunar, yearly, pinned, sortOrder)
+            homeRepository.saveAnniversary(existingId, title, date, isLunar, yearly, countMode, isMilestone, pinned, sortOrder)
                 .onSuccess {
                     controlState.update { it.copy(isSaving = false, message = "纪念日已保存") }
                     onDone()

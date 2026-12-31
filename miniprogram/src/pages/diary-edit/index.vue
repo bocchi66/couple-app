@@ -9,9 +9,13 @@ import {
   normalizeStringArray,
   updateDiary,
 } from '@/api/diary'
-import { uploadImageWithLiveSupport } from '@/api/upload'
+import { chooseLocalImages, uploadImageWithLiveSupport } from '@/api/upload'
+import AppBackgroundLayer from '@/components/AppBackgroundLayer.vue'
 import EmojiPickerModal from '@/components/EmojiPickerModal.vue'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
+import { useMapFocusStore } from '@/stores/mapFocus'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import { useThemeStore } from '@/stores/theme'
 import type { DiaryVisibility, PinRecord } from '@/types/api'
 import { formatDateOnly } from '@/utils/date'
@@ -19,12 +23,16 @@ import { ensurePageAccess } from '@/utils/guard'
 import { isLivePhotoUrl, stripLiveFragment } from '@/utils/livePhoto'
 
 const authStore = useAuthStore()
+const mapFocusStore = useMapFocusStore()
+const remoteConfigStore = useRemoteConfigStore()
 const themeStore = useThemeStore()
+const { t, applyNavTitle } = useI18n()
 
 const editingId = ref('')
 const todayStr = formatDateOnly(new Date())
 const diaryDate = ref(todayStr)
 const visibility = ref<DiaryVisibility>('couple')
+const pinned = ref(false)
 const mood = ref('开心')
 const weather = ref('晴')
 const content = ref('')
@@ -51,7 +59,7 @@ const weatherTags = computed(() => {
 })
 
 const pinPickerRange = computed(() => [
-  '不关联足迹地点',
+  t('diaryEdit.noPin'),
   ...pins.value.map((p) => (p.city ? `${p.name}（${p.city}）` : p.name)),
 ])
 
@@ -65,7 +73,9 @@ onLoad(async (query) => {
   const id = typeof query?.id === 'string' ? query.id.trim() : ''
   editingId.value = id
   if (id) {
-    uni.setNavigationBarTitle({ title: '编辑日记' })
+    applyNavTitle('nav.diaryEditUpdate')
+  } else {
+    applyNavTitle('nav.diaryEdit')
   }
 
   try {
@@ -80,20 +90,23 @@ onLoad(async (query) => {
       const record = await getDiary(id)
       diaryDate.value = record.diary_date || formatDateOnly(new Date())
       visibility.value = record.visibility || 'couple'
+      pinned.value = Boolean(record.pinned)
       mood.value = record.mood || moodTags.value[0]
       weather.value = record.weather || weatherTags.value[0]
       content.value = record.content || ''
       images.value = normalizeStringArray(record.images)
       selectedPinId.value = record.pin || ''
     } catch (err) {
-      const message = err instanceof Error ? err.message : '加载日记失败'
+      const message = err instanceof Error ? err.message : t('diaryEdit.loadFail')
       uni.showToast({ title: message, icon: 'none' })
     }
   }
 })
 
-onShow(() => {
-  ensurePageAccess()
+onShow(async () => {
+  applyNavTitle(editingId.value ? 'nav.diaryEditUpdate' : 'nav.diaryEdit')
+  ensurePageAccess({ requireAuth: true })
+  await remoteConfigStore.fetchPublicConfig()
 })
 
 function onDateChange(e: unknown) {
@@ -117,34 +130,30 @@ function onEmojiSelected(emoji: string) {
   content.value += emoji
 }
 
-function handleChooseImages() {
+async function handleChooseImages() {
   if (uploading.value) return
   const remain = 9 - images.value.length
   if (remain <= 0) {
-    uni.showToast({ title: '最多上传 9 张图片', icon: 'none' })
+    uni.showToast({ title: t('diaryEdit.maxPhotos'), icon: 'none' })
     return
   }
 
-  uni.chooseImage({
-    count: remain,
-    sizeType: ['original', 'compressed'],
-    success: async (res) => {
-      const paths = res.tempFilePaths || []
-      if (paths.length === 0) return
-      uploading.value = true
-      try {
-        for (const p of paths) {
-          const uploaded = await uploadImageWithLiveSupport(p)
-          images.value = [...images.value, uploaded.publicUrl]
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '上传图片失败'
-        uni.showToast({ title: message, icon: 'none' })
-      } finally {
-        uploading.value = false
-      }
-    },
-  })
+  uploading.value = true
+  try {
+    const paths = await chooseLocalImages({
+      count: remain,
+      sizeType: ['original', 'compressed'],
+    })
+    for (const p of paths) {
+      const uploaded = await uploadImageWithLiveSupport(p)
+      images.value = [...images.value, uploaded.publicUrl]
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : t('common.opFailed')
+    uni.showToast({ title: message, icon: 'none', duration: 2500 })
+  } finally {
+    uploading.value = false
+  }
 }
 
 function removeImage(idx: number) {
@@ -156,27 +165,32 @@ function previewImage(url: string) {
   uni.previewImage({ urls: cleanUrls, current: stripLiveFragment(url) })
 }
 
+function onPinSwitchChange(e: unknown) {
+  pinned.value = Boolean((e as { detail?: { value?: boolean } })?.detail?.value)
+}
+
 async function handleSubmit() {
   if (saving.value || uploading.value) return
   const cleanContent = content.value.trim()
   if (!cleanContent && images.value.length === 0) {
-    uni.showToast({ title: '写点文字或上传一张照片吧', icon: 'none' })
+    uni.showToast({ title: t('diaryEdit.needContent'), icon: 'none' })
     return
   }
 
   const coupleId = authStore.couple?.id
   const userId = authStore.user?.id
   if (!coupleId || !userId) {
-    uni.showToast({ title: '请先登录并完成配对', icon: 'none' })
+    uni.showToast({ title: t('diaryEdit.needPair'), icon: 'none' })
     return
   }
 
   saving.value = true
   try {
-    if (cleanContent) {
-      const check = await msgSecCheck(cleanContent, 2)
+    const textToCheck = [cleanContent, mood.value, weather.value].filter(Boolean).join(' ')
+    if (textToCheck) {
+      const check = await msgSecCheck(textToCheck, 2)
       if (!check.passed) {
-        uni.showToast({ title: '内容包含违规词汇，请修改后再发布', icon: 'none' })
+        uni.showToast({ title: t('diaryEdit.secBlocked'), icon: 'none' })
         return
       }
     }
@@ -190,10 +204,11 @@ async function handleSubmit() {
         visibility: visibility.value,
         diary_date: diaryDate.value,
         pin: selectedPinId.value,
+        pinned: pinned.value,
       })
-      uni.showToast({ title: '日记已更新', icon: 'success' })
+      uni.showToast({ title: t('diaryEdit.updated'), icon: 'success' })
     } else {
-      await createDiary({
+      const created = await createDiary({
         couple: coupleId,
         author: userId,
         content: cleanContent,
@@ -203,15 +218,21 @@ async function handleSubmit() {
         visibility: visibility.value,
         diary_date: diaryDate.value,
         pin: selectedPinId.value,
+        pinned: pinned.value,
       })
-      uni.showToast({ title: '已保存日记', icon: 'success' })
+      if (created?.id) {
+        mapFocusStore.focusDiary(created.id)
+      } else {
+        mapFocusStore.requestScrollToLatestDiary()
+      }
+      uni.showToast({ title: t('diaryEdit.saved'), icon: 'success' })
     }
 
     setTimeout(() => {
       uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/diary/index' }) })
     }, 300)
   } catch (err) {
-    const message = err instanceof Error ? err.message : '保存失败'
+    const message = err instanceof Error ? err.message : t('common.saveFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     saving.value = false
@@ -220,7 +241,17 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <view class="er-page edit-page" :style="themeStore.themeStyleVars">
+  <view
+    class="er-page edit-page"
+    :class="{ 'er-liquid-glass': themeStore.liquidGlass.enabled }"
+    :style="themeStore.themeStyleVars"
+  >
+    <AppBackgroundLayer />
+    <view v-if="remoteConfigStore.isDiaryContentBlocked" class="er-card form-card" style="align-items: center; padding: 80rpx 36rpx;">
+      <text style="font-size: 28rpx; color: var(--er-text-muted);">{{ t('diary.unavailable') }}</text>
+    </view>
+
+    <template v-else>
     <view class="er-card form-card">
       <view class="row-between">
         <picker mode="date" :value="diaryDate" :end="todayStr" @change="onDateChange">
@@ -235,20 +266,20 @@ async function handleSubmit() {
             :class="{ active: visibility === 'couple' }"
             @click="visibility = 'couple'"
           >
-            <text class="vis-text">共享给 TA</text>
+            <text class="vis-text">{{ t('diaryEdit.visCouple') }}</text>
           </view>
           <view
             class="vis-pill"
             :class="{ active: visibility === 'private' }"
             @click="visibility = 'private'"
           >
-            <text class="vis-text">仅自己</text>
+            <text class="vis-text">{{ t('diaryEdit.visPrivate') }}</text>
           </view>
         </view>
       </view>
 
       <view class="tag-section">
-        <text class="tag-label">心情</text>
+        <text class="tag-label">{{ t('diaryEdit.moodLabel') }}</text>
         <view class="tag-wrap">
           <view
             v-for="m in moodTags"
@@ -263,7 +294,7 @@ async function handleSubmit() {
       </view>
 
       <view class="tag-section">
-        <text class="tag-label">天气</text>
+        <text class="tag-label">{{ t('diaryEdit.weatherLabel') }}</text>
         <view class="tag-wrap">
           <view
             v-for="w in weatherTags"
@@ -281,16 +312,16 @@ async function handleSubmit() {
         v-model="content"
         class="diary-textarea"
         maxlength="5000"
-        placeholder="记录今天的小事、心动瞬间或想对 TA 说的话..."
+        :placeholder="t('diaryEdit.contentPlaceholder')"
       />
 
       <view class="toolbar-row">
-        <text class="emoji-btn" @click="showEmojiModal = true">☺ 插入 Emoji</text>
+        <text class="emoji-btn" @click="showEmojiModal = true">{{ t('diaryEdit.insertEmoji') }}</text>
         <text class="count-hint">{{ content.length }}/5000</text>
       </view>
 
       <view class="tag-section">
-        <text class="tag-label">照片（{{ images.length }}/9）</text>
+        <text class="tag-label">{{ t('diaryEdit.photosLabel', { n: images.length }) }}</text>
         <view class="photo-grid">
           <view v-for="(img, idx) in images" :key="img" class="photo-slot">
             <image class="slot-img" :src="stripLiveFragment(img)" mode="aspectFill" @click="previewImage(img)" />
@@ -314,10 +345,19 @@ async function handleSubmit() {
         @change="onPinChange"
       >
         <view class="pin-picker">
-          <text class="pin-label">关联足迹地点</text>
+          <text class="pin-label">{{ t('diaryEdit.linkPin') }}</text>
           <text class="pin-val">{{ pinPickerRange[selectedPinIndex] }} ›</text>
         </view>
       </picker>
+
+      <view class="pin-switch-row">
+        <text class="pin-label">{{ t('diaryEdit.pinSwitch') }}</text>
+        <switch
+          :checked="pinned"
+          :color="themeStore.activePalette.primaryDark"
+          @change="onPinSwitchChange"
+        />
+      </view>
     </view>
 
     <wd-button
@@ -326,14 +366,15 @@ async function handleSubmit() {
       :loading="saving || uploading"
       @click="handleSubmit"
     >
-      {{ editingId ? '保存修改' : '发布日记' }}
+      {{ editingId ? t('diaryEdit.saveUpdate') : t('diaryEdit.publish') }}
     </wd-button>
 
     <EmojiPickerModal
       v-model="showEmojiModal"
-      title="插入 Emoji"
+      :title="t('emoji.defaultTitle')"
       @select="onEmojiSelected"
     />
+    </template>
   </view>
 </template>
 
@@ -552,5 +593,12 @@ async function handleSubmit() {
 .pin-val {
   font-size: 26rpx;
   color: var(--er-text);
+}
+
+.pin-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6rpx 4rpx;
 }
 </style>

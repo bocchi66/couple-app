@@ -6,9 +6,11 @@ import {
   bindEmailSet,
   emailLogin,
   registerWithCode,
+  unbindWechat,
   updateUserProfile,
   wechatLogin,
 } from '@/api/auth'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import {
   createCoupleInvite,
   fetchCoupleMe,
@@ -57,6 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoggedIn = computed(() => Boolean(token.value && user.value?.id))
   const isPaired = computed(() => paired.value || Boolean(user.value?.couple && couple.value?.user_b))
   const isBotPartner = computed(() => Boolean(couple.value?.is_bot_partner || partner.value?.is_bot))
+  const isWechatBound = computed(() => Boolean(user.value?.wx_openid_bound || user.value?.wx_openid))
   const isWxPlaceholderEmail = computed(() =>
     Boolean(user.value?.is_wx_placeholder_email || /^wx_[a-f0-9]+@wx\.local$/i.test(user.value?.email || ''))
   )
@@ -204,6 +207,17 @@ export const useAuthStore = defineStore('auth', () => {
     return res
   }
 
+  async function unbindWechatAccount() {
+    const res = await unbindWechat()
+    if (res.record) {
+      persistUser({
+        ...user.value,
+        ...res.record,
+      })
+    }
+    return res
+  }
+
   async function createInvite() {
     const res = await createCoupleInvite()
     await syncCoupleStatus({ force: true, redirectOnUnbound: false })
@@ -317,7 +331,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function enterUnpairedBrowseMode() {
     setUnpairedBrowseMode(true)
-    uni.switchTab({ url: '/pages/home/index' })
+    uni.switchTab({ url: useRemoteConfigStore().defaultTabUrl })
   }
 
   function logout() {
@@ -335,6 +349,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoggedIn,
     isPaired,
     isBotPartner,
+    isWechatBound,
     isWxPlaceholderEmail,
     setSession,
     clearSession,
@@ -344,6 +359,7 @@ export const useAuthStore = defineStore('auth', () => {
     registerAndLoginWithEmail,
     bindExistingEmail,
     bindNewEmail,
+    unbindWechatAccount,
     createInvite,
     joinWithInvite,
     pairWithBot,

@@ -86,6 +86,7 @@ class HouseRepository @Inject constructor(
                     title = it.title,
                     assignee = it.assignee,
                     due = it.due,
+                    endTime = it.endTime,
                     done = it.done,
                     doneBy = it.doneBy,
                     choreTemplate = it.choreTemplate,
@@ -168,6 +169,7 @@ class HouseRepository @Inject constructor(
         title: String,
         assignee: String,
         due: String,
+        endTime: String = "",
         choreTemplateId: String
     ): Result<Unit> = runCatching {
         val coupleId = resolveCoupleId()
@@ -177,6 +179,7 @@ class HouseRepository @Inject constructor(
                 title = title.trim(),
                 assignee = assignee,
                 due = due.trim(),
+                endTime = endTime.trim(),
                 done = false,
                 choreTemplate = choreTemplateId
             )
@@ -189,6 +192,7 @@ class HouseRepository @Inject constructor(
                     title = created.title,
                     assignee = created.assignee,
                     due = created.due,
+                    endTime = created.endTime,
                     done = created.done,
                     doneBy = created.doneBy,
                     choreTemplate = created.choreTemplate,
@@ -216,6 +220,7 @@ class HouseRepository @Inject constructor(
                     title = updated.title,
                     assignee = updated.assignee,
                     due = updated.due,
+                    endTime = updated.endTime,
                     done = updated.done,
                     doneBy = updated.doneBy,
                     choreTemplate = updated.choreTemplate,
@@ -241,6 +246,7 @@ class HouseRepository @Inject constructor(
         title: String,
         assignee: String,
         due: String,
+        endTime: String = "",
         choreTemplateId: String
     ): Result<Unit> = runCatching {
         val updated = api.updateTodo(
@@ -249,6 +255,7 @@ class HouseRepository @Inject constructor(
                 title = title.trim(),
                 assignee = assignee,
                 due = due.trim(),
+                endTime = endTime.trim(),
                 choreTemplate = choreTemplateId
             )
         )
@@ -260,6 +267,7 @@ class HouseRepository @Inject constructor(
                     title = updated.title,
                     assignee = updated.assignee,
                     due = updated.due,
+                    endTime = updated.endTime,
                     done = updated.done,
                     doneBy = updated.doneBy,
                     choreTemplate = updated.choreTemplate,

@@ -9,6 +9,7 @@
     <img src="https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-B5666E?style=flat-square" alt="Kotlin Compose" />
     <img src="https://img.shields.io/badge/MiniProgram-uni--app%20Vue3%20%2B%20TS-07C160?style=flat-square" alt="WeChat MiniProgram" />
     <img src="https://img.shields.io/badge/Backend-PocketBase%20v0.25.9-3D2C2E?style=flat-square" alt="PocketBase" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="License AGPL-3.0" /></a>
   </p>
 </div>
 
@@ -323,3 +324,12 @@ pnpm build:mp-weixin
     <td align="center"><img src="docs/qrcode/alipay.jpg" width="220" alt="支付宝收款码" /><br /><sub><b>支付宝</b></sub></td>
   </tr>
 </table>
+
+---
+
+## 📄 开源协议
+
+本项目基于 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 开源协议发布：
+
+- 允许自由使用、修改与私有部署（自托管仅供个人使用完全免费）；
+- 若您对本项目进行了修改并对外分发、或将其作为网络服务向公众提供访问，则必须保留 **AGPL-3.0** 开源协议并向服务使用者提供对应修改后的完整源代码。

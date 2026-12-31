@@ -95,6 +95,13 @@ import com.er.forever.core.database.entity.ChoreTemplateEntity
 import com.er.forever.core.database.entity.CouponEntity
 import com.er.forever.core.database.entity.RewardEntity
 import com.er.forever.core.database.entity.TodoEntity
+import com.er.forever.core.i18n.LocalAppStrings
+import com.er.forever.core.ui.theme.LiquidGlassChip
+import com.er.forever.core.ui.theme.LiquidGlassFab
+import com.er.forever.core.ui.theme.LocalLiquidGlassBottomPadding
+import com.er.forever.core.ui.theme.LocalLiquidGlassEnabled
+import com.er.forever.core.ui.theme.erCardContainerColor
+import com.er.forever.core.ui.theme.erCardModifier
 import com.er.forever.core.ui.component.EmojiPickerField
 import com.er.forever.core.util.DateCalculator
 import kotlinx.coroutines.launch
@@ -102,23 +109,20 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-private val houseSubTabs = listOf("待办", "家务", "商店", "券包")
+private val houseSubTabs = listOf("家务", "商店", "券包")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HouseScreen(
     viewModel: HouseViewModel = hiltViewModel()
 ) {
+    val s = LocalAppStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { houseSubTabs.size })
     val coroutineScope = rememberCoroutineScope()
 
     var showLedgerSheet by remember { mutableStateOf(false) }
-    var showAddTodo by remember { mutableStateOf(false) }
-    var editingTodo by remember { mutableStateOf<TodoEntity?>(null) }
-    var deletingTodo by remember { mutableStateOf<TodoEntity?>(null) }
-    var showClearCompletedConfirm by remember { mutableStateOf(false) }
     var showAddChoreTemplate by remember { mutableStateOf(false) }
     var deletingChoreTemplate by remember { mutableStateOf<ChoreTemplateEntity?>(null) }
     var checkingInTemplate by remember { mutableStateOf<ChoreTemplateEntity?>(null) }
@@ -136,29 +140,42 @@ fun HouseScreen(
     LaunchedEffect(state.message, state.errorMessage) {
         val text = state.errorMessage ?: state.message
         if (!text.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(text)
-            viewModel.clearMessage()
+            try {
+                snackbarHostState.showSnackbar(text)
+            } finally {
+                viewModel.clearMessage()
+            }
         }
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        containerColor = Color.Transparent,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = LocalLiquidGlassBottomPadding.current)
+            )
+        },
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "家",
+                        text = s.houseTitle,
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                 },
                 actions = {
+                    val pointsPillShape = RoundedCornerShape(16.dp)
+                    val isGlass = LocalLiquidGlassEnabled.current
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
+                        modifier = erCardModifier(Modifier, pointsPillShape)
+                            .clip(pointsPillShape)
+                            .background(
+                                if (isGlass) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.primaryContainer
+                            )
                             .clickable { showLedgerSheet = true }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -197,26 +214,24 @@ fun HouseScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = Color.Transparent
                 ),
                 windowInsets = WindowInsets(0)
             )
         },
         floatingActionButton = {
-            if (pagerState.currentPage != 3) {
-                FloatingActionButton(
+            if (pagerState.currentPage != 2) {
+                LiquidGlassFab(
                     onClick = {
                         when (pagerState.currentPage) {
-                            0 -> showAddTodo = true
-                            1 -> showAddChoreTemplate = true
-                            2 -> showAddReward = true
+                            0 -> showAddChoreTemplate = true
+                            1 -> showAddReward = true
                         }
                     },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Icon(imageVector = Icons.Outlined.Add, contentDescription = "新建")
-                }
+                    icon = Icons.Outlined.Add,
+                    contentDescription = "新建",
+                    modifier = Modifier.padding(bottom = LocalLiquidGlassBottomPadding.current)
+                )
             }
         }
     ) { innerPadding ->
@@ -225,21 +240,44 @@ fun HouseScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            PrimaryTabRow(
-                selectedTabIndex = pagerState.currentPage,
-                containerColor = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.primary
-            ) {
-                houseSubTabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = pagerState.currentPage == index,
-                        onClick = {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(index)
-                            }
-                        },
-                        text = { Text(title) }
-                    )
+            val tabTitles = listOf(s.houseTabChore, s.houseTabStore, s.houseTabCoupon)
+            if (LocalLiquidGlassEnabled.current) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tabTitles.forEachIndexed { index, title ->
+                        LiquidGlassChip(
+                            selected = pagerState.currentPage == index,
+                            label = title,
+                            onClick = {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(index)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                PrimaryTabRow(
+                    selectedTabIndex = pagerState.currentPage,
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.primary
+                ) {
+                    tabTitles.forEachIndexed { index, title ->
+                        Tab(
+                            selected = pagerState.currentPage == index,
+                            onClick = {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(index)
+                                }
+                            },
+                            text = { Text(title) }
+                        )
+                    }
                 }
             }
 
@@ -250,14 +288,7 @@ fun HouseScreen(
                     .fillMaxWidth()
             ) { page ->
                 when (page) {
-                    0 -> TodosTab(
-                        state = state,
-                        onToggle = viewModel::toggleTodo,
-                        onEdit = { editingTodo = it },
-                        onRequestDelete = { deletingTodo = it },
-                        onRequestClearCompleted = { showClearCompletedConfirm = true }
-                    )
-                    1 -> ChoresTab(
+                    0 -> ChoresTab(
                         state = state,
                         onSeedDefaults = viewModel::seedDefaultChores,
                         onClickTemplate = { checkingInTemplate = it },
@@ -265,7 +296,7 @@ fun HouseScreen(
                         onClickConfirmLog = { confirmingLog = it },
                         onRequestWithdrawLog = { withdrawingLog = it }
                     )
-                    2 -> StoreTab(
+                    1 -> StoreTab(
                         state = state,
                         onSeedDefaults = viewModel::seedDefaultRewards,
                         onRedeem = viewModel::redeemReward,
@@ -286,76 +317,6 @@ fun HouseScreen(
         PointsLedgerSheet(
             state = state,
             onDismiss = { showLedgerSheet = false }
-        )
-    }
-
-    if (showAddTodo || editingTodo != null) {
-        val targetEdit = editingTodo
-        TodoEditorDialog(
-            initialTodo = targetEdit,
-            state = state,
-            isBusy = state.isBusy,
-            onDismiss = {
-                showAddTodo = false
-                editingTodo = null
-            },
-            onSave = { title, assignee, due, templateId ->
-                if (targetEdit != null) {
-                    viewModel.updateTodo(targetEdit.id, title, assignee, due, templateId) {
-                        editingTodo = null
-                    }
-                } else {
-                    viewModel.createTodo(title, assignee, due, templateId) {
-                        showAddTodo = false
-                    }
-                }
-            }
-        )
-    }
-
-    deletingTodo?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deletingTodo = null },
-            title = { Text("删除待办？") },
-            text = { Text("确认删除「${target.title}」吗？删除后无法恢复。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        deletingTodo = null
-                        viewModel.deleteTodo(target.id)
-                    }
-                ) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingTodo = null }) {
-                    Text("取消")
-                }
-            }
-        )
-    }
-
-    if (showClearCompletedConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearCompletedConfirm = false },
-            title = { Text("清空已完成待办？") },
-            text = { Text("将删除全部 ${state.completedTodos.size} 条已完成待办，删除后无法恢复。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearCompletedConfirm = false
-                        viewModel.deleteCompletedTodos()
-                    }
-                ) {
-                    Text("全部删除", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearCompletedConfirm = false }) {
-                    Text("取消")
-                }
-            }
         )
     }
 
@@ -500,6 +461,8 @@ private fun HouseSearchBar(
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
+    val searchShape = RoundedCornerShape(14.dp)
+    val searchContainer = erCardContainerColor()
     TextField(
         value = query,
         onValueChange = onQueryChange,
@@ -524,14 +487,14 @@ private fun HouseSearchBar(
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(14.dp),
+        shape = searchShape,
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedContainerColor = searchContainer,
+            unfocusedContainerColor = searchContainer,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent
         ),
-        modifier = modifier.fillMaxWidth()
+        modifier = erCardModifier(modifier.fillMaxWidth(), searchShape)
     )
 }
 
@@ -574,7 +537,12 @@ private fun TodosTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            top = 16.dp,
+            end = 20.dp,
+            bottom = 16.dp + LocalLiquidGlassBottomPadding.current
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -643,7 +611,7 @@ private fun TodosTab(
                         onClick = onRequestClearCompleted,
                         enabled = !state.isBusy
                     ) {
-                        Text("清空已完成", color = MaterialTheme.colorScheme.error)
+                        Text(LocalAppStrings.current.clearCompleted, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -679,12 +647,11 @@ private fun TodoRowCard(
     val linkedTemplate = state.choreTemplates.firstOrNull { it.id == todo.choreTemplate }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = erCardModifier(Modifier.fillMaxWidth())
             .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onEdit),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
     ) {
         Row(
             modifier = Modifier
@@ -725,7 +692,7 @@ private fun TodoRowCard(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "已过期",
+                                text = LocalAppStrings.current.overdueTag,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -783,7 +750,12 @@ private fun ChoresTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            top = 16.dp,
+            end = 20.dp,
+            bottom = 16.dp + LocalLiquidGlassBottomPadding.current
+        ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -803,12 +775,17 @@ private fun ChoresTab(
             }
             items(state.pendingConfirmLogs, key = { "confirm_${it.id}" }) { log ->
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    modifier = erCardModifier(Modifier.fillMaxWidth())
                         .clip(MaterialTheme.shapes.large)
                         .clickable { onClickConfirmLog(log) },
                     shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (LocalLiquidGlassEnabled.current) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        }
+                    )
                 ) {
                     Row(
                         modifier = Modifier
@@ -862,9 +839,9 @@ private fun ChoresTab(
         if (state.choreTemplates.isEmpty()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = erCardModifier(Modifier.fillMaxWidth()),
                     shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
@@ -894,12 +871,11 @@ private fun ChoresTab(
                 ) {
                     rowItems.forEach { tpl ->
                         Card(
-                            modifier = Modifier
-                                .weight(1f)
+                            modifier = erCardModifier(Modifier.weight(1f))
                                 .clip(MaterialTheme.shapes.large)
                                 .clickable { onClickTemplate(tpl) },
                             shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
                         ) {
                             Row(
                                 modifier = Modifier
@@ -955,9 +931,9 @@ private fun ChoresTab(
                     else -> log.status
                 }
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = erCardModifier(Modifier.fillMaxWidth()),
                     shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
                 ) {
                     Row(
                         modifier = Modifier
@@ -980,7 +956,7 @@ private fun ChoresTab(
                                 )
                             }
                             Text(
-                                text = log.created.take(16).replace("T", " "),
+                                text = DateCalculator.formatUtcToLocalDateTime(log.created),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1028,9 +1004,9 @@ private fun StoreTab(
             verticalArrangement = Arrangement.Center
         ) {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = erCardModifier(Modifier.fillMaxWidth()),
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -1051,6 +1027,7 @@ private fun StoreTab(
     }
 
     var searchQuery by remember { mutableStateOf("") }
+    var pendingDeactivateReward by remember { mutableStateOf<RewardEntity?>(null) }
     val q = searchQuery.trim()
     val filteredRewards = remember(state.rewards, q) {
         if (q.isBlank()) state.rewards
@@ -1061,7 +1038,12 @@ private fun StoreTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            top = 16.dp,
+            end = 20.dp,
+            bottom = 16.dp + LocalLiquidGlassBottomPadding.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1082,9 +1064,9 @@ private fun StoreTab(
             }
             val canAfford = state.myPoints >= reward.cost
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = erCardModifier(Modifier.fillMaxWidth()),
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
             ) {
                 Row(
                     modifier = Modifier
@@ -1119,13 +1101,38 @@ private fun StoreTab(
                             text = "下架",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.clickable { onDeleteReward(reward.id) }
+                            modifier = Modifier.clickable { pendingDeactivateReward = reward }
                         )
                     }
                 }
             }
         }
         item { Spacer(modifier = Modifier.height(72.dp)) }
+    }
+
+    pendingDeactivateReward?.let { reward ->
+        AlertDialog(
+            onDismissRequest = { pendingDeactivateReward = null },
+            title = { Text("确认下架商品？") },
+            text = {
+                Text("确定要下架「${reward.name}」吗？下架后将不再显示在商店中，已兑换的券不受影响。")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeactivateReward = null
+                        onDeleteReward(reward.id)
+                    }
+                ) {
+                    Text("下架")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeactivateReward = null }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 
@@ -1160,7 +1167,12 @@ private fun CouponsTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            top = 16.dp,
+            end = 20.dp,
+            bottom = 16.dp + LocalLiquidGlassBottomPadding.current
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -1185,12 +1197,17 @@ private fun CouponsTab(
             }
             items(filteredPendingFulfill, key = { "fulfill_${it.id}" }) { coupon ->
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    modifier = erCardModifier(Modifier.fillMaxWidth())
                         .clip(MaterialTheme.shapes.large)
                         .clickable { onClickFulfill(coupon) },
                     shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (LocalLiquidGlassEnabled.current) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        }
+                    )
                 ) {
                     Row(
                         modifier = Modifier
@@ -1242,9 +1259,9 @@ private fun CouponsTab(
                 else -> coupon.status
             }
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = erCardModifier(Modifier.fillMaxWidth()),
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
             ) {
                 Row(
                     modifier = Modifier
@@ -1261,7 +1278,7 @@ private fun CouponsTab(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         val exp = if (coupon.expiresAt.isNotBlank()) " · 有效期至 ${coupon.expiresAt.take(10)}" else ""
-                        val fulfilledTime = if (coupon.fulfilledAt.isNotBlank()) " · ${coupon.fulfilledAt.take(10)}" else ""
+                        val fulfilledTime = if (coupon.fulfilledAt.isNotBlank()) " · ${DateCalculator.formatUtcToLocalDate(coupon.fulfilledAt)}" else ""
                         Text(
                             text = "$statusText$exp$fulfilledTime",
                             style = MaterialTheme.typography.bodySmall,
@@ -1400,8 +1417,9 @@ private fun EmptyHintCard(text: String) {
         contentAlignment = Alignment.Center
     ) {
         Card(
+            modifier = erCardModifier(),
             shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
         ) {
             Text(
                 text = text,
@@ -1499,7 +1517,7 @@ private fun PointsLedgerSheet(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = item.created.take(16).replace("T", " "),
+                                    text = DateCalculator.formatUtcToLocalDateTime(item.created),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

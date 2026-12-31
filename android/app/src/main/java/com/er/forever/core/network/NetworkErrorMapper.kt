@@ -1,5 +1,6 @@
 package com.er.forever.core.network
 
+import com.er.forever.core.i18n.AppStringsHolder
 import com.er.forever.core.network.dto.PocketBaseErrorResponse
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
@@ -11,8 +12,8 @@ object NetworkErrorMapper {
     fun toMessage(throwable: Throwable): String {
         return when (throwable) {
             is HttpException -> parseHttpException(throwable)
-            is IOException -> "网络连接失败，请检查网络或服务器地址"
-            else -> throwable.message?.takeIf { it.isNotBlank() } ?: "发生未知错误，请稍后重试"
+            is IOException -> AppStringsHolder.current.errOffline
+            else -> throwable.message?.takeIf { it.isNotBlank() } ?: AppStringsHolder.current.errServer
         }
     }
 
@@ -42,11 +43,11 @@ object NetworkErrorMapper {
 
         return when (exception.code()) {
             400 -> "请求参数有误"
-            401 -> "登录已过期，请重新登录"
-            403 -> "没有操作权限"
-            404 -> "请求的资源不存在"
-            in 500..599 -> "服务器暂时开小差了（${exception.code()}）"
-            else -> "请求失败（${exception.code()}）"
+            401 -> AppStringsHolder.current.errUnauthorized
+            403 -> AppStringsHolder.current.errForbidden
+            404 -> AppStringsHolder.current.errNotFound
+            in 500..599 -> AppStringsHolder.current.errServer
+            else -> "${AppStringsHolder.current.errServer} (${exception.code()})"
         }
     }
 }

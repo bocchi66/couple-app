@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { resolveAnnouncementImageUrl } from '@/api/home'
+import { resolveAnnouncementImageUrls } from '@/api/home'
+import { useI18n } from '@/composables/useI18n'
 import { useThemeStore } from '@/stores/theme'
 import type { AnnouncementRecord } from '@/types/api'
+import { formatUtcToLocalDate, formatUtcToLocalDateTime } from '@/utils/date'
 
 const props = defineProps<{
   modelValue: boolean
@@ -18,14 +20,17 @@ const emit = defineEmits<{
 }>()
 
 const themeStore = useThemeStore()
+const { t } = useI18n()
 
 const activeTab = ref<'unread' | 'history'>('unread')
 const selectedAnnouncement = ref<AnnouncementRecord | null>(null)
+const currentImageIdx = ref(0)
 
 watch(
   () => props.modelValue,
   (visible) => {
     selectedAnnouncement.value = null
+    currentImageIdx.value = 0
     if (visible) {
       activeTab.value = 'unread'
     }
@@ -38,18 +43,26 @@ const unreadList = computed(() =>
   props.announcements.filter((item) => !readSet.value.has(item.id))
 )
 
-const historyList = computed(() =>
-  props.announcements.filter((item) => readSet.value.has(item.id))
+const pinnedList = computed(() =>
+  props.announcements.filter((item) => Boolean(item.pinned))
 )
 
-const displayList = computed(() =>
-  activeTab.value === 'unread' ? unreadList.value : historyList.value
+const normalUnreadList = computed(() =>
+  unreadList.value.filter((item) => !item.pinned)
+)
+
+const historyList = computed(() =>
+  props.announcements.filter((item) => readSet.value.has(item.id))
 )
 
 const latestUnread = computed(() => unreadList.value[0] || null)
 
 const detailItem = computed(() =>
   props.mode === 'latest' ? latestUnread.value : selectedAnnouncement.value
+)
+
+const detailImages = computed(() =>
+  detailItem.value ? resolveAnnouncementImageUrls(detailItem.value) : []
 )
 
 const isDetailUnread = computed(() =>
@@ -74,36 +87,33 @@ function handleMarkAllRead() {
 }
 
 function openDetail(item: AnnouncementRecord) {
+  currentImageIdx.value = 0
   selectedAnnouncement.value = item
 }
 
 function backToList() {
+  currentImageIdx.value = 0
   selectedAnnouncement.value = null
 }
 
 function formatTime(raw: string): string {
-  if (!raw) return ''
-  const iso = raw.includes('T') ? raw : raw.replace(' ', 'T')
-  const dt = new Date(iso)
-  if (Number.isNaN(dt.getTime())) return raw.slice(0, 16)
-  const y = dt.getFullYear()
-  const m = String(dt.getMonth() + 1).padStart(2, '0')
-  const d = String(dt.getDate()).padStart(2, '0')
-  const hh = String(dt.getHours()).padStart(2, '0')
-  const mm = String(dt.getMinutes()).padStart(2, '0')
-  return `${y}-${m}-${d} ${hh}:${mm}`
+  return formatUtcToLocalDateTime(raw)
 }
 
 function getPreviewText(item: AnnouncementRecord): string {
   const clean = (item.content || '').trim()
   if (clean) return clean
-  return resolveAnnouncementImageUrl(item) ? '[图片公告]' : '点击查看详情'
+  return resolveAnnouncementImageUrls(item).length > 0 ? t('ann.imageTag') : t('ann.tapDetail')
 }
 
-function previewAnnouncementImage(item: AnnouncementRecord) {
-  const url = resolveAnnouncementImageUrl(item)
-  if (!url) return
-  uni.previewImage({ urls: [url], current: url })
+function previewAnnouncementImage(urls: string[], currentUrl: string) {
+  if (!urls.length) return
+  uni.previewImage({ urls, current: currentUrl })
+}
+
+function onDetailSwiperChange(e: unknown) {
+  const detail = (e as { detail?: { current?: number } })?.detail
+  currentImageIdx.value = Number(detail?.current ?? 0)
 }
 </script>
 
@@ -119,70 +129,92 @@ function previewAnnouncementImage(item: AnnouncementRecord) {
       <template v-if="detailItem">
         <view class="modal-head">
           <view class="title-wrap">
-            <text v-if="mode === 'latest'" class="badge-new">新公告</text>
-            <text class="modal-title">{{ detailItem.title || '系统公告' }}</text>
+            <text v-if="detailItem.pinned" class="badge-pin">{{ t('ann.pinnedBadge') }}</text>
+            <text v-else-if="mode === 'latest'" class="badge-new">{{ t('ann.newBadge') }}</text>
+            <text class="modal-title">{{ detailItem.title || t('ann.defaultTitle') }}</text>
           </view>
         </view>
         <text v-if="detailItem.created" class="ann-time">
           {{ formatTime(detailItem.created) }}
         </text>
         <scroll-view scroll-y class="detail-scroll">
-          <view
-            v-if="resolveAnnouncementImageUrl(detailItem)"
-            class="detail-img-wrap"
-            @click="previewAnnouncementImage(detailItem)"
-          >
-            <image
-              class="ann-img"
-              :src="resolveAnnouncementImageUrl(detailItem)"
-              mode="widthFix"
-            />
-            <text class="img-zoom-hint">点击图片可放大查看</text>
+          <view class="detail-body">
+            <text v-if="detailItem.content" class="ann-content" user-select>
+              {{ detailItem.content }}
+            </text>
+            <view v-if="detailImages.length === 1" class="detail-img-wrap" @click="previewAnnouncementImage(detailImages, detailImages[0])">
+              <image
+                class="ann-img"
+                :src="detailImages[0]"
+                mode="aspectFit"
+                show-menu-by-longpress
+              />
+              <text class="img-zoom-hint">{{ t('ann.zoomHint') }}</text>
+            </view>
+            <view v-else-if="detailImages.length > 1" class="detail-swiper-wrap">
+              <swiper
+                class="ann-swiper"
+                :indicator-dots="true"
+                :circular="true"
+                @change="onDetailSwiperChange"
+              >
+                <swiper-item v-for="(imgUrl, idx) in detailImages" :key="`${imgUrl}_${idx}`">
+                  <image
+                    class="ann-swiper-img"
+                    :src="imgUrl"
+                    mode="aspectFit"
+                    show-menu-by-longpress
+                    @click="previewAnnouncementImage(detailImages, imgUrl)"
+                  />
+                </swiper-item>
+              </swiper>
+              <text class="img-zoom-hint">
+                {{ currentImageIdx + 1 }} / {{ detailImages.length }} · {{ t('ann.zoomHint') }}
+              </text>
+            </view>
           </view>
-          <text v-if="detailItem.content" class="ann-content">
-            {{ detailItem.content }}
-          </text>
         </scroll-view>
         <view class="detail-actions">
-          <wd-button
-            v-if="mode === 'list'"
-            plain
-            custom-class="action-btn"
-            @click="backToList"
-          >
-            返回列表
-          </wd-button>
-          <wd-button
-            v-if="isDetailUnread"
-            type="primary"
-            block
-            custom-class="action-btn"
-            @click="handleMarkRead(detailItem.id)"
-          >
-            已读
-          </wd-button>
-          <wd-button
-            v-else-if="mode === 'list'"
-            type="primary"
-            block
-            custom-class="action-btn"
-            @click="backToList"
-          >
-            知道了
-          </wd-button>
+          <view v-if="mode === 'list'" class="action-slot">
+            <wd-button
+              plain
+              block
+              @click="backToList"
+            >
+              {{ t('ann.backList') }}
+            </wd-button>
+          </view>
+          <view v-if="isDetailUnread" class="action-slot">
+            <wd-button
+              type="primary"
+              block
+              @click="handleMarkRead(detailItem.id)"
+            >
+              {{ t('ann.markRead') }}
+            </wd-button>
+          </view>
+          <view v-else-if="mode === 'list'" class="action-slot">
+            <wd-button
+              type="primary"
+              block
+              @click="backToList"
+            >
+              {{ t('ann.gotIt') }}
+            </wd-button>
+          </view>
         </view>
       </template>
 
       <!-- 通知列表视图（对齐 Android 系统通知弹窗） -->
       <template v-else>
         <view class="modal-head">
-          <text class="modal-title">系统通知</text>
+          <text class="modal-title">{{ t('ann.listTitle') }}</text>
           <text
             v-if="unreadList.length > 0"
             class="mark-all-btn"
             @click="handleMarkAllRead"
           >
-            一键全部已读
+            {{ t('ann.markAllRead') }}
           </text>
         </view>
 
@@ -192,52 +224,129 @@ function previewAnnouncementImage(item: AnnouncementRecord) {
             :class="{ active: activeTab === 'unread' }"
             @click="activeTab = 'unread'"
           >
-            <text class="tab-text">未读 ({{ unreadList.length }})</text>
+            <text class="tab-text">{{ t('ann.tabUnread', { n: unreadList.length }) }}</text>
           </view>
           <view
             class="tab-item"
             :class="{ active: activeTab === 'history' }"
             @click="activeTab = 'history'"
           >
-            <text class="tab-text">历史 ({{ historyList.length }})</text>
+            <text class="tab-text">{{ t('ann.tabHistory', { n: historyList.length }) }}</text>
           </view>
         </view>
 
-        <view v-if="displayList.length === 0" class="empty-box">
-          <text class="empty-text">
-            {{ activeTab === 'unread' ? '暂无未读公告' : '暂无历史公告' }}
-          </text>
+        <view v-if="activeTab === 'unread' && pinnedList.length === 0 && normalUnreadList.length === 0" class="empty-box">
+          <text class="empty-text">{{ t('ann.emptyUnread') }}</text>
+        </view>
+        <view v-else-if="activeTab === 'history' && historyList.length === 0" class="empty-box">
+          <text class="empty-text">{{ t('ann.emptyHistory') }}</text>
         </view>
 
         <scroll-view v-else scroll-y class="list-scroll">
           <view class="list-col">
-            <view
-              v-for="item in displayList"
-              :key="item.id"
-              class="ann-card"
-              @click="openDetail(item)"
-            >
-              <view class="ann-card-top">
-                <text class="ann-card-title">{{ item.title || '系统公告' }}</text>
-                <text v-if="item.created" class="ann-card-date">
-                  {{ item.created.slice(0, 10) }}
-                </text>
+            <template v-if="activeTab === 'unread'">
+              <template v-if="pinnedList.length > 0">
+                <text class="sec-label">{{ t('ann.pinnedSection') }}</text>
+                <view
+                  v-for="item in pinnedList"
+                  :key="`pin_${item.id}`"
+                  class="ann-card pinned"
+                  @click="openDetail(item)"
+                >
+                  <view class="ann-card-top">
+                    <view class="ann-card-title-row">
+                      <text class="badge-pin-mini">{{ t('ann.pinnedBadge') }}</text>
+                      <view v-if="!readSet.has(item.id)" class="unread-mini-dot" />
+                      <text class="ann-card-title">{{ item.title || t('ann.defaultTitle') }}</text>
+                    </view>
+                    <text v-if="item.created" class="ann-card-date">
+                      {{ formatUtcToLocalDate(item.created) }}
+                    </text>
+                  </view>
+                  <view class="ann-card-bottom">
+                    <text class="ann-card-preview">{{ getPreviewText(item) }}</text>
+                    <view v-if="resolveAnnouncementImageUrls(item).length > 0" class="thumb-wrap">
+                      <image
+                        class="ann-card-thumb"
+                        :src="resolveAnnouncementImageUrls(item)[0]"
+                        mode="aspectFill"
+                      />
+                      <text v-if="resolveAnnouncementImageUrls(item).length > 1" class="thumb-more">
+                        +{{ resolveAnnouncementImageUrls(item).length - 1 }}
+                      </text>
+                    </view>
+                  </view>
+                </view>
+              </template>
+
+              <text v-if="pinnedList.length > 0 && normalUnreadList.length > 0" class="sec-label">
+                {{ t('ann.unreadSection') }}
+              </text>
+              <view
+                v-for="item in normalUnreadList"
+                :key="item.id"
+                class="ann-card"
+                @click="openDetail(item)"
+              >
+                <view class="ann-card-top">
+                  <text class="ann-card-title">{{ item.title || t('ann.defaultTitle') }}</text>
+                  <text v-if="item.created" class="ann-card-date">
+                    {{ formatUtcToLocalDate(item.created) }}
+                  </text>
+                </view>
+                <view class="ann-card-bottom">
+                  <text class="ann-card-preview">{{ getPreviewText(item) }}</text>
+                  <view v-if="resolveAnnouncementImageUrls(item).length > 0" class="thumb-wrap">
+                    <image
+                      class="ann-card-thumb"
+                      :src="resolveAnnouncementImageUrls(item)[0]"
+                      mode="aspectFill"
+                    />
+                    <text v-if="resolveAnnouncementImageUrls(item).length > 1" class="thumb-more">
+                      +{{ resolveAnnouncementImageUrls(item).length - 1 }}
+                    </text>
+                  </view>
+                </view>
               </view>
-              <view class="ann-card-bottom">
-                <text class="ann-card-preview">{{ getPreviewText(item) }}</text>
-                <image
-                  v-if="resolveAnnouncementImageUrl(item)"
-                  class="ann-card-thumb"
-                  :src="resolveAnnouncementImageUrl(item)"
-                  mode="aspectFill"
-                />
+            </template>
+
+            <template v-else>
+              <view
+                v-for="item in historyList"
+                :key="item.id"
+                class="ann-card"
+                :class="{ pinned: Boolean(item.pinned) }"
+                @click="openDetail(item)"
+              >
+                <view class="ann-card-top">
+                  <view class="ann-card-title-row">
+                    <text v-if="item.pinned" class="badge-pin-mini">{{ t('ann.pinnedBadge') }}</text>
+                    <text class="ann-card-title">{{ item.title || t('ann.defaultTitle') }}</text>
+                  </view>
+                  <text v-if="item.created" class="ann-card-date">
+                    {{ formatUtcToLocalDate(item.created) }}
+                  </text>
+                </view>
+                <view class="ann-card-bottom">
+                  <text class="ann-card-preview">{{ getPreviewText(item) }}</text>
+                  <view v-if="resolveAnnouncementImageUrls(item).length > 0" class="thumb-wrap">
+                    <image
+                      class="ann-card-thumb"
+                      :src="resolveAnnouncementImageUrls(item)[0]"
+                      mode="aspectFill"
+                    />
+                    <text v-if="resolveAnnouncementImageUrls(item).length > 1" class="thumb-more">
+                      +{{ resolveAnnouncementImageUrls(item).length - 1 }}
+                    </text>
+                  </view>
+                </view>
               </view>
-            </view>
+            </template>
           </view>
         </scroll-view>
 
         <view class="footer-row">
-          <text class="close-link" @click="closeModal">关闭</text>
+          <text class="close-link" @click="closeModal">{{ t('common.close') }}</text>
         </view>
       </template>
     </view>
@@ -274,6 +383,88 @@ function previewAnnouncementImage(item: AnnouncementRecord) {
   background-color: var(--er-primary-dark);
   padding: 4rpx 14rpx;
   border-radius: 999rpx;
+}
+
+.badge-pin {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: var(--er-primary-dark);
+  background-color: var(--er-pill-bg);
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.badge-pin-mini {
+  flex-shrink: 0;
+  font-size: 19rpx;
+  font-weight: 600;
+  color: var(--er-primary-dark);
+  background-color: var(--er-pill-bg);
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+}
+
+.unread-mini-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 999rpx;
+  background-color: #e55353;
+  flex-shrink: 0;
+}
+
+.sec-label {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--er-text-muted);
+  padding: 4rpx 4rpx 0;
+}
+
+.ann-card-title-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.thumb-wrap {
+  position: relative;
+  width: 92rpx;
+  height: 92rpx;
+  flex-shrink: 0;
+}
+
+.thumb-more {
+  position: absolute;
+  right: 4rpx;
+  bottom: 4rpx;
+  padding: 2rpx 8rpx;
+  border-radius: 999rpx;
+  font-size: 18rpx;
+  color: #ffffff;
+  background-color: rgba(0, 0, 0, 0.62);
+}
+
+.detail-swiper-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  margin-bottom: 12rpx;
+}
+
+.ann-swiper {
+  width: 100%;
+  height: 420rpx;
+  border-radius: 18rpx;
+  overflow: hidden;
+  background-color: var(--er-bg);
+}
+
+.ann-swiper-img {
+  width: 100%;
+  height: 100%;
 }
 
 .modal-title {
@@ -329,7 +520,7 @@ function previewAnnouncementImage(item: AnnouncementRecord) {
 }
 
 .list-scroll {
-  height: 620rpx;
+  height: 56vh;
 }
 
 .list-col {
@@ -408,10 +599,13 @@ function previewAnnouncementImage(item: AnnouncementRecord) {
 }
 
 .detail-scroll {
-  max-height: 640rpx;
+  max-height: 58vh;
+}
+
+.detail-body {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 20rpx;
 }
 
 .detail-img-wrap {
@@ -419,12 +613,13 @@ function previewAnnouncementImage(item: AnnouncementRecord) {
   flex-direction: column;
   align-items: center;
   gap: 8rpx;
-  margin-bottom: 12rpx;
 }
 
 .ann-img {
   width: 100%;
+  height: 420rpx;
   border-radius: 18rpx;
+  background-color: var(--er-bg);
 }
 
 .img-zoom-hint {
@@ -437,12 +632,18 @@ function previewAnnouncementImage(item: AnnouncementRecord) {
   line-height: 1.65;
   color: var(--er-text);
   white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .detail-actions {
   display: flex;
   align-items: center;
   gap: 16rpx;
+}
+
+.action-slot {
+  flex: 1;
+  min-width: 0;
 }
 
 .footer-row {

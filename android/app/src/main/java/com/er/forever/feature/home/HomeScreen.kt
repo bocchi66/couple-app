@@ -1,41 +1,59 @@
 package com.er.forever.feature.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
@@ -53,8 +71,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.er.forever.data.repository.AnnouncementItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -74,6 +94,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,14 +102,17 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -99,12 +123,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.er.forever.core.database.entity.CouponEntity
 import com.er.forever.core.database.entity.MoodEntity
+import com.er.forever.core.i18n.LocalAppStrings
 import com.er.forever.core.model.HomeModuleKey
 import com.er.forever.core.network.dto.ActivityItemDto
 import com.er.forever.core.ui.theme.HOME_CARD_GRADIENTS
 import com.er.forever.core.ui.theme.HomeCardBgType
 import com.er.forever.core.ui.theme.HomeCardBackgroundLayers
+import com.er.forever.core.ui.theme.HomeCardLayout
 import com.er.forever.core.ui.theme.HomeCardStyle
+import com.er.forever.core.ui.theme.LiquidGlassChip
+import com.er.forever.core.ui.theme.LocalLiquidGlassBottomPadding
+import com.er.forever.core.ui.theme.erCardContainerColor
+import com.er.forever.core.ui.theme.erCardModifier
 import com.er.forever.core.ui.theme.parseColorOrDefault
 import com.er.forever.core.ui.theme.resolveCardTextColors
 import com.er.forever.core.util.CountdownItem
@@ -112,11 +142,20 @@ import com.er.forever.core.util.DateCalculator
 import com.er.forever.feature.house.FulfillCouponDialog
 import kotlinx.coroutines.delay
 import java.io.File
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
+
+private enum class AnniversaryCategory(val label: String) {
+    ALL("全部"),
+    UPCOMING("即将到来"),
+    MILESTONE("里程碑"),
+    PAST("已过去")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,6 +164,7 @@ fun HomeScreen(
     suppressAnnouncementPopup: Boolean = false,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
+    val s = LocalAppStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -138,12 +178,29 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     var localCountdowns by remember { mutableStateOf(state.countdowns) }
+    var selectedAnniversaryCategory by remember { mutableStateOf(AnniversaryCategory.ALL) }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var draggingOffsetY by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(state.countdowns, draggingId) {
         if (draggingId == null) {
             localCountdowns = state.countdowns
+        }
+    }
+
+    val displayedCountdowns = remember(localCountdowns, selectedAnniversaryCategory) {
+        when (selectedAnniversaryCategory) {
+            AnniversaryCategory.ALL -> localCountdowns
+            AnniversaryCategory.UPCOMING -> localCountdowns.filter { it.daysRemaining >= 0 }
+            AnniversaryCategory.MILESTONE -> localCountdowns
+                .filter { it.isMilestone }
+                .sortedWith(
+                    compareBy<CountdownItem> { it.daysRemaining < 0 }
+                        .thenBy { kotlin.math.abs(it.daysRemaining) }
+                )
+            AnniversaryCategory.PAST -> localCountdowns
+                .filter { it.daysRemaining < 0 }
+                .sortedBy { kotlin.math.abs(it.daysRemaining) }
         }
     }
 
@@ -155,20 +212,31 @@ fun HomeScreen(
     LaunchedEffect(state.message, state.errorMessage) {
         val text = state.errorMessage ?: state.message
         if (!text.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(text)
-            viewModel.clearMessage()
+            try {
+                snackbarHostState.showSnackbar(text)
+            } finally {
+                viewModel.clearMessage()
+            }
         }
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        containerColor = Color.Transparent,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = LocalLiquidGlassBottomPadding.current)
+            )
+        },
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = {
+                    val displayTitle = state.homeTitle.let {
+                        if (it.isBlank() || it == "我们俩") s.appName else it
+                    }
                     Text(
-                        text = state.homeTitle,
+                        text = displayTitle,
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -191,7 +259,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "系统公告",
+                                contentDescription = s.announcementsTitle,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -209,14 +277,14 @@ fun HomeScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "刷新",
+                                contentDescription = s.refresh,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = Color.Transparent
                 ),
                 windowInsets = WindowInsets(0)
             )
@@ -227,7 +295,12 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                top = 12.dp,
+                end = 20.dp,
+                bottom = 12.dp + LocalLiquidGlassBottomPadding.current
+            ),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item {
@@ -239,8 +312,14 @@ fun HomeScreen(
                     startDateStr = state.startDate,
                     mode = state.counterMode,
                     cardStyle = state.homeCardStyle,
+                    diaryCount = state.diaryCount,
+                    pinCount = state.pinCount,
+                    completedTodoCount = state.completedTodoCount,
                     onCycleMode = viewModel::cycleCounterMode,
-                    onEditStartDate = { showStartDatePicker = true }
+                    onEditStartDate = { showStartDatePicker = true },
+                    onClickDiaries = { onNavigateTab("diary") },
+                    onClickPins = { onNavigateTab("map") },
+                    onClickTodos = { onNavigateTab("diary_todo") }
                 )
             }
 
@@ -310,7 +389,19 @@ fun HomeScreen(
                                 partnerNickname = state.partnerNickname,
                                 onPrevMonth = { viewModel.changeMoodMonth(-1) },
                                 onNextMonth = { viewModel.changeMoodMonth(1) },
+                                onSelectMonth = viewModel::selectMoodMonth,
                                 onClickTodayCheckIn = { showMoodSheet = true }
+                            )
+                        }
+                    }
+
+                    HomeModuleKey.BUCKET_LIST.key -> {
+                        item(key = "module_bucket_list") {
+                            HomeBucketListCard(
+                                totalCount = state.bucketTotalCount,
+                                doneCount = state.bucketDoneCount,
+                                nextTitle = state.bucketNextTitle,
+                                onClick = { onNavigateTab("diary_bucket") }
                             )
                         }
                     }
@@ -339,15 +430,38 @@ fun HomeScreen(
                             }
                         }
 
-                        if (localCountdowns.isEmpty()) {
+                        item(key = "module_anniversary_categories") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AnniversaryCategory.entries.forEach { category ->
+                                    LiquidGlassChip(
+                                        selected = selectedAnniversaryCategory == category,
+                                        label = category.label,
+                                        onClick = { selectedAnniversaryCategory = category }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (displayedCountdowns.isEmpty()) {
+                            val emptyText = when (selectedAnniversaryCategory) {
+                                AnniversaryCategory.ALL -> "还没有纪念日，点击右上角「+ 添加」记录生日或重要日子。"
+                                AnniversaryCategory.UPCOMING -> "暂无即将到来的纪念日。"
+                                AnniversaryCategory.MILESTONE -> "暂无里程碑记录，可在添加或编辑纪念日时开启「设为里程碑」。"
+                                AnniversaryCategory.PAST -> "暂无已过去的纪念日。"
+                            }
                             item(key = "module_anniversary_empty") {
                                 Card(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = erCardModifier(Modifier.fillMaxWidth()),
                                     shape = MaterialTheme.shapes.large,
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                    colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
                                 ) {
                                     Text(
-                                        text = "还没有纪念日，点击右上角「+ 添加」记录生日或重要日子。",
+                                        text = emptyText,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(20.dp)
@@ -355,9 +469,9 @@ fun HomeScreen(
                                 }
                             }
                         } else {
-                            items(localCountdowns, key = { it.id }) { item ->
+                            items(displayedCountdowns, key = { it.id }) { item ->
                                 val isDragging = draggingId == item.id
-                                val dragModifier = if (!item.isMilestone) {
+                                val dragModifier = if (selectedAnniversaryCategory == AnniversaryCategory.ALL) {
                                     Modifier
                                         .zIndex(if (isDragging) 1f else 0f)
                                         .graphicsLayer {
@@ -390,7 +504,7 @@ fun HomeScreen(
                                                     val nextIdx = currentIdx + 1
                                                     if (nextIdx < localCountdowns.size) {
                                                         val nextItem = localCountdowns[nextIdx]
-                                                        if (!nextItem.isMilestone && nextItem.pinned == item.pinned) {
+                                                        if (nextItem.pinned == item.pinned) {
                                                             val nextInfo = visibleItems.firstOrNull { it.key == nextItem.id }
                                                             if (nextInfo != null) {
                                                                 val nextCenter = nextInfo.offset + nextInfo.size / 2f
@@ -409,7 +523,7 @@ fun HomeScreen(
                                                     val prevIdx = currentIdx - 1
                                                     if (prevIdx >= 0) {
                                                         val prevItem = localCountdowns[prevIdx]
-                                                        if (!prevItem.isMilestone && prevItem.pinned == item.pinned) {
+                                                        if (prevItem.pinned == item.pinned) {
                                                             val prevInfo = visibleItems.firstOrNull { it.key == prevItem.id }
                                                             if (prevInfo != null) {
                                                                 val prevCenter = prevInfo.offset + prevInfo.size / 2f
@@ -426,7 +540,7 @@ fun HomeScreen(
                                                 },
                                                 onDragEnd = {
                                                     val groupIds = localCountdowns
-                                                        .filter { !it.isMilestone && it.pinned == item.pinned }
+                                                        .filter { it.pinned == item.pinned }
                                                         .map { it.id }
                                                     draggingId = null
                                                     draggingOffsetY = 0f
@@ -529,21 +643,22 @@ fun HomeScreen(
                 showCreateAnniversary = false
                 editingAnniversary = null
             },
-            onSave = { title, date, isLunar, yearly, pinned ->
+            onSave = { title, date, isLunar, yearly, isMilestone, pinned ->
                 viewModel.saveAnniversary(
-                    existingId = target?.takeIf { !it.isMilestone }?.id,
+                    existingId = target?.id,
                     title = title,
                     date = date,
                     isLunar = isLunar,
                     yearly = yearly,
+                    isMilestone = isMilestone,
                     pinned = pinned,
-                    sortOrder = target?.takeIf { !it.isMilestone }?.sortOrder ?: 0
+                    sortOrder = target?.sortOrder ?: 0
                 ) {
                     showCreateAnniversary = false
                     editingAnniversary = null
                 }
             },
-            onDelete = target?.takeIf { !it.isMilestone }?.let { item ->
+            onDelete = target?.let { item ->
                 {
                     viewModel.deleteAnniversary(item.id) {
                         editingAnniversary = null
@@ -603,9 +718,16 @@ private fun TogetherCounterCard(
     startDateStr: String,
     mode: CounterDisplayMode,
     cardStyle: HomeCardStyle,
+    diaryCount: Int,
+    pinCount: Int,
+    completedTodoCount: Int,
     onCycleMode: () -> Unit,
-    onEditStartDate: () -> Unit
+    onEditStartDate: () -> Unit,
+    onClickDiaries: () -> Unit,
+    onClickPins: () -> Unit,
+    onClickTodos: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     val startDate = DateCalculator.parseLocalDateOrNull(startDateStr)
     var now by remember { mutableStateOf(LocalDateTime.now()) }
 
@@ -650,6 +772,34 @@ private fun TogetherCounterCard(
         defaultSubtitle = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
+    val selfName = selfNickname.ifBlank { "我" }
+    val partnerName = partnerNickname.ifBlank { s.partnerFallback }
+    val counterMainText = when {
+        startDate == null -> s.setStartDateHint
+        mode == CounterDisplayMode.DAYS -> {
+            val days = DateCalculator.daysTogether(startDate, now.toLocalDate())
+            "${s.togetherDaysPrefix} $days ${s.togetherDaysSuffix}"
+        }
+        mode == CounterDisplayMode.YMD -> {
+            val (years, months, days) = DateCalculator.ymdTogether(startDate, now.toLocalDate())
+            buildString {
+                if (years > 0) append("$years${s.unitYear}")
+                if (months > 0 || years > 0) append("$months${s.unitMonth}")
+                append("$days${s.unitDay}")
+            }
+        }
+        else -> {
+            val live = DateCalculator.liveDuration(startDate, now)
+            "%d %s %02d:%02d:%02d".format(
+                live.days,
+                s.togetherDaysSuffix,
+                live.hours,
+                live.minutes,
+                live.seconds
+            )
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -668,134 +818,508 @@ private fun TogetherCounterCard(
                 shape = MaterialTheme.shapes.extraLarge
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 26.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                    ) {
-                        AvatarBadge(name = selfNickname.ifBlank { "我" }, avatarUrl = selfAvatarUrl)
-                        Text(
-                            text = selfNickname.ifBlank { "我" },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = textColors.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Box(
+            when (cardStyle.layout) {
+                HomeCardLayout.CLASSIC -> {
+                    Column(
                         modifier = Modifier
-                            .padding(horizontal = 10.dp)
-                            .size(34.dp),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = null,
-                            tint = textColors.heart,
-                            modifier = Modifier
-                                .size(26.dp)
-                                .graphicsLayer {
-                                    scaleX = heartScale
-                                    scaleY = heartScale
-                                }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start)
-                    ) {
-                        Text(
-                            text = partnerNickname.ifBlank { "TA" },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = textColors.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        AvatarBadge(name = partnerNickname.ifBlank { "TA" }, avatarUrl = partnerAvatarUrl)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                if (startDate == null) {
-                    Text(
-                        text = "已配对",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = textColors.primary
-                    )
-                } else {
-                    when (mode) {
-                        CounterDisplayMode.DAYS -> {
-                            val days = DateCalculator.daysTogether(startDate, now.toLocalDate())
-                            Text(
-                                text = "在一起第 $days 天",
-                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp),
-                                color = textColors.primary
-                            )
-                        }
-                        CounterDisplayMode.YMD -> {
-                            val (years, months, days) = DateCalculator.ymdTogether(startDate, now.toLocalDate())
-                            val text = buildString {
-                                if (years > 0) append("${years}年 ")
-                                if (months > 0 || years > 0) append("${months}个月 ")
-                                append("${days}天")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                            ) {
+                                AvatarBadge(name = selfName, avatarUrl = selfAvatarUrl)
+                                Text(
+                                    text = selfName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = textColors.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp),
-                                color = textColors.primary
-                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp)
+                                    .size(34.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Favorite,
+                                    contentDescription = null,
+                                    tint = textColors.heart,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .graphicsLayer {
+                                            scaleX = heartScale
+                                            scaleY = heartScale
+                                        }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start)
+                            ) {
+                                Text(
+                                    text = partnerName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = textColors.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                AvatarBadge(name = partnerName, avatarUrl = partnerAvatarUrl)
+                            }
                         }
-                        CounterDisplayMode.LIVE -> {
-                            val live = DateCalculator.liveDuration(startDate, now)
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Text(
+                            text = counterMainText,
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                fontSize = when {
+                                    startDate == null -> 22.sp
+                                    mode == CounterDisplayMode.DAYS -> 32.sp
+                                    mode == CounterDisplayMode.YMD -> 30.sp
+                                    else -> 28.sp
+                                }
+                            ),
+                            color = textColors.primary
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onEditStartDate)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
                             Text(
-                                text = "%d 天 %02d:%02d:%02d".format(
-                                    live.days,
-                                    live.hours,
-                                    live.minutes,
-                                    live.seconds
-                                ),
-                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 28.sp),
-                                color = textColors.primary
+                                text = if (startDateStr.isNotBlank()) String.format(s.sinceDateFmt, startDateStr) else s.setStartDateHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = textColors.subtitle
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = s.clickToEdit,
+                                tint = textColors.subtitle,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                HomeCardLayout.POSTER_STATS -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AvatarBadge(name = selfName, avatarUrl = selfAvatarUrl, size = 64.dp)
+                                Text(
+                                    text = selfName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textColors.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "我",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = textColors.subtitle
+                                )
+                            }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onEditStartDate)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (startDateStr.isNotBlank()) "始于 $startDateStr" else "设置在一起的日期",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = textColors.subtitle
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = "修改日期",
-                        tint = textColors.subtitle,
-                        modifier = Modifier.size(14.dp)
-                    )
+                            Box(
+                                modifier = Modifier.padding(bottom = 28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Favorite,
+                                    contentDescription = null,
+                                    tint = textColors.heart.copy(alpha = 0.85f),
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = heartScale
+                                            scaleY = heartScale
+                                        }
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AvatarBadge(name = partnerName, avatarUrl = partnerAvatarUrl, size = 64.dp)
+                                Text(
+                                    text = partnerName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = textColors.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "TA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = textColors.subtitle
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Text(
+                            text = counterMainText,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = when {
+                                    startDate == null -> 20.sp
+                                    mode == CounterDisplayMode.DAYS -> 24.sp
+                                    else -> 22.sp
+                                }
+                            ),
+                            color = textColors.primary
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onEditStartDate)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (startDateStr.isNotBlank()) String.format(s.sinceDateFmt, startDateStr) else s.setStartDateHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = textColors.subtitle
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = s.clickToEdit,
+                                tint = textColors.subtitle,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple(diaryCount.toString(), "篇日记", onClickDiaries),
+                                Triple(pinCount.toString(), "个足迹", onClickPins),
+                                Triple(completedTodoCount.toString(), "件完成待办", onClickTodos)
+                            ).forEach { (num, label, action) ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(onClick = action)
+                                        .padding(vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = num,
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 22.sp
+                                        ),
+                                        color = textColors.primary
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = textColors.subtitle
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeCardLayout.EDITORIAL -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(modifier = Modifier.width(56.dp).height(34.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                    ) {
+                                        AvatarBadge(name = selfName, avatarUrl = selfAvatarUrl, size = 34.dp)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = 22.dp)
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                    ) {
+                                        AvatarBadge(name = partnerName, avatarUrl = partnerAvatarUrl, size = 34.dp)
+                                    }
+                                }
+                                Text(
+                                    text = "$selfName & $partnerName",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = textColors.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Icon(
+                                imageVector = Icons.Filled.Favorite,
+                                contentDescription = null,
+                                tint = textColors.heart,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = heartScale
+                                        scaleY = heartScale
+                                    }
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (startDate != null && mode == CounterDisplayMode.DAYS) {
+                                val days = DateCalculator.daysTogether(startDate, now.toLocalDate())
+                                Row(
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = days.toString(),
+                                        style = MaterialTheme.typography.displaySmall.copy(
+                                            fontFamily = FontFamily.Serif,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 46.sp
+                                        ),
+                                        color = textColors.primary
+                                    )
+                                    Text(
+                                        text = "DAYS TOGETHER",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = textColors.subtitle,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = counterMainText,
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontFamily = FontFamily.Serif,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = if (startDate == null) 22.sp else 28.sp
+                                    ),
+                                    color = textColors.primary
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onEditStartDate)
+                                    .padding(vertical = 2.dp, horizontal = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (startDateStr.isNotBlank()) String.format(s.sinceDateFmt, startDateStr) else s.setStartDateHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = textColors.subtitle
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = s.clickToEdit,
+                                    tint = textColors.subtitle,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(textColors.primary.copy(alpha = 0.08f))
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                Triple(Icons.Outlined.AutoStories, "$diaryCount 篇日记", onClickDiaries),
+                                Triple(Icons.Outlined.LocationOn, "$pinCount 个足迹", onClickPins),
+                                Triple(Icons.Outlined.CheckCircle, "$completedTodoCount 待办", onClickTodos)
+                            ).forEach { (icon, text, action) ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = action)
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = textColors.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = text,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = textColors.title
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeCardLayout.COMPACT -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = counterMainText,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = if (mode == CounterDisplayMode.LIVE) 20.sp else 24.sp
+                                    ),
+                                    color = textColors.primary
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onEditStartDate)
+                                        .padding(vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (startDateStr.isNotBlank()) "$selfName ♥ $partnerName · $startDateStr" else s.setStartDateHint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = textColors.subtitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = s.clickToEdit,
+                                        tint = textColors.subtitle,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Box(modifier = Modifier.width(68.dp).height(42.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                ) {
+                                    AvatarBadge(name = selfName, avatarUrl = selfAvatarUrl, size = 42.dp)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 26.dp)
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                ) {
+                                    AvatarBadge(name = partnerName, avatarUrl = partnerAvatarUrl, size = 42.dp)
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple("日记 $diaryCount", onClickDiaries, "日记"),
+                                Triple("足迹 $pinCount", onClickPins, "足迹"),
+                                Triple("待办 $completedTodoCount", onClickTodos, "待办")
+                            ).forEach { (label, action, _) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(textColors.primary.copy(alpha = 0.10f))
+                                        .clickable(onClick = action)
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = textColors.title
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -805,11 +1329,12 @@ private fun TogetherCounterCard(
 @Composable
 private fun AvatarBadge(
     name: String,
-    avatarUrl: String?
+    avatarUrl: String?,
+    size: Dp = 30.dp
 ) {
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(size)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center
@@ -824,7 +1349,7 @@ private fun AvatarBadge(
         } else {
             Text(
                 text = name.take(1),
-                style = MaterialTheme.typography.labelLarge,
+                style = if (size >= 48.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -841,7 +1366,9 @@ private fun TodayMoodSection(
     onClickMyMood: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         MoodTileCard(
@@ -851,6 +1378,7 @@ private fun TodayMoodSection(
             emptyHint = "点这里打卡今日心情",
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .clip(MaterialTheme.shapes.large)
                 .clickable(onClick = onClickMyMood)
         )
@@ -859,7 +1387,9 @@ private fun TodayMoodSection(
             mood = partnerMood,
             moodOptions = moodOptions,
             emptyHint = "今天还没有打卡",
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
         )
     }
 }
@@ -873,6 +1403,7 @@ private fun MoodCalendarCard(
     partnerNickname: String,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
+    onSelectMonth: (YearMonth) -> Unit,
     onClickTodayCheckIn: () -> Unit
 ) {
     val today = LocalDate.now()
@@ -884,36 +1415,53 @@ private fun MoodCalendarCard(
         }
     }
 
-    var selectedDate by remember { mutableStateOf<LocalDate?>(today) }
+    var isExpanded by remember { mutableStateOf(false) }
+    var selectedDate by remember { mutableStateOf(today) }
+    val currentExpanded by rememberUpdatedState(isExpanded)
+
     LaunchedEffect(yearMonth) {
-        selectedDate = if (yearMonth == currentMonth) {
-            today
-        } else {
-            val firstWithMood = (1..yearMonth.lengthOfMonth())
-                .map { yearMonth.atDay(it) }
-                .firstOrNull { date ->
-                    val rec = moodsByDate[date.toString()]
-                    rec != null && (rec.myMood != null || rec.partnerMood != null)
-                }
-            firstWithMood ?: yearMonth.atDay(1)
+        if (YearMonth.from(selectedDate) != yearMonth) {
+            selectedDate = if (yearMonth == currentMonth) {
+                today
+            } else {
+                val firstWithMood = (1..yearMonth.lengthOfMonth())
+                    .map { yearMonth.atDay(it) }
+                    .firstOrNull { date ->
+                        val rec = moodsByDate[date.toString()]
+                        rec != null && (rec.myMood != null || rec.partnerMood != null)
+                    }
+                firstWithMood ?: yearMonth.atDay(1)
+            }
         }
     }
 
-    val firstDayOffset = yearMonth.atDay(1).dayOfWeek.value - 1
+    val currentWeekStart = remember(today) {
+        today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+    }
+    val selectedWeekStart = remember(selectedDate) {
+        selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+    }
+    val canStepNext = if (isExpanded) {
+        yearMonth.isBefore(currentMonth)
+    } else {
+        selectedWeekStart.isBefore(currentWeekStart)
+    }
+
+    val firstDayOffset = yearMonth.atDay(1).dayOfWeek.value % 7
     val daysInMonth = yearMonth.lengthOfMonth()
     val totalCells = ((firstDayOffset + daysInMonth + 6) / 7) * 7
     val weeks = (0 until totalCells).chunked(7)
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = erCardModifier(Modifier.fillMaxWidth()),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -933,11 +1481,26 @@ private fun MoodCalendarCard(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrevMonth, modifier = Modifier.size(32.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (isExpanded) {
+                                onPrevMonth()
+                            } else {
+                                val prevDate = selectedDate.minusWeeks(1)
+                                selectedDate = prevDate
+                                val targetYm = YearMonth.from(prevDate)
+                                if (targetYm != yearMonth) onSelectMonth(targetYm)
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.ChevronLeft,
-                            contentDescription = "上个月",
+                            contentDescription = "上一周/月",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -945,17 +1508,43 @@ private fun MoodCalendarCard(
                         text = "${yearMonth.year}年${yearMonth.monthValue}月",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { isExpanded = !isExpanded }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = "今天",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                selectedDate = today
+                                if (yearMonth != currentMonth) onSelectMonth(currentMonth)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                     IconButton(
-                        onClick = onNextMonth,
-                        enabled = yearMonth.isBefore(currentMonth),
-                        modifier = Modifier.size(32.dp)
+                        onClick = {
+                            if (isExpanded) {
+                                onNextMonth()
+                            } else {
+                                val nextDate = selectedDate.plusWeeks(1).let {
+                                    if (it.isAfter(today)) today else it
+                                }
+                                selectedDate = nextDate
+                                val targetYm = YearMonth.from(nextDate)
+                                if (targetYm != yearMonth) onSelectMonth(targetYm)
+                            }
+                        },
+                        enabled = canStepNext,
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = "下个月",
-                            tint = if (yearMonth.isBefore(currentMonth)) {
+                            contentDescription = "下一周/月",
+                            tint = if (canStepNext) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
@@ -965,99 +1554,89 @@ private fun MoodCalendarCard(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("一", "二", "三", "四", "五", "六", "日").forEach { weekLabel ->
-                    Text(
-                        text = weekLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
+            // 周日 ~ 周六表头 + 日历格子 + 底部把手
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    listOf("日", "一", "二", "三", "四", "五", "六").forEach { weekLabel ->
+                        Text(
+                            text = weekLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
-            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                weeks.forEach { week ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        week.forEach { cellIndex ->
-                            val dayNumber = cellIndex - firstDayOffset + 1
-                            if (dayNumber !in 1..daysInMonth) {
-                                Spacer(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
+                AnimatedContent(
+                    targetState = isExpanded,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing)))
+                            .using(
+                                SizeTransform(
+                                    clip = true,
+                                    sizeAnimationSpec = { _, _ ->
+                                        tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                                    }
                                 )
-                            } else {
-                                val date = yearMonth.atDay(dayNumber)
-                                val record = moodsByDate[date.toString()]
-                                val myEmoji = record?.myMood?.let { MoodCatalog.find(it.mood, moodOptions)?.emoji ?: "💗" }
-                                val partnerEmoji = record?.partnerMood?.let { MoodCatalog.find(it.mood, moodOptions)?.emoji ?: "💗" }
-                                val isToday = date == today
-                                val isSelected = date == selectedDate
-                                val isFuture = date.isAfter(today)
-
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(
-                                            when {
-                                                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-                                            }
-                                        )
-                                        .then(
-                                            if (isSelected) {
-                                                Modifier.border(
-                                                    width = 1.dp,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    shape = RoundedCornerShape(10.dp)
-                                                )
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .clickable { selectedDate = date }
-                                        .padding(vertical = 4.dp),
-                                    contentAlignment = Alignment.Center
+                            )
+                    },
+                    label = "moodCalendarExpand"
+                ) { expanded ->
+                    if (!expanded) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            (0..6).forEach { offset ->
+                                val date = selectedWeekStart.plusDays(offset.toLong())
+                                MoodCalendarDayCell(
+                                    date = date,
+                                    today = today,
+                                    isSelected = date == selectedDate,
+                                    record = moodsByDate[date.toString()],
+                                    moodOptions = moodOptions,
+                                    onClick = {
+                                        selectedDate = date
+                                        val targetYm = YearMonth.from(date)
+                                        if (targetYm != yearMonth && !targetYm.isAfter(currentMonth)) {
+                                            onSelectMonth(targetYm)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            weeks.forEach { week ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = dayNumber.toString(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (isToday || isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = when {
-                                                isToday -> MaterialTheme.colorScheme.primary
-                                                isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                                else -> MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                        when {
-                                            myEmoji != null && partnerEmoji != null -> {
-                                                Text(
-                                                    text = "$myEmoji$partnerEmoji",
-                                                    fontSize = 11.sp,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                            myEmoji != null || partnerEmoji != null -> {
-                                                Text(
-                                                    text = myEmoji ?: partnerEmoji.orEmpty(),
-                                                    fontSize = 14.sp,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                            else -> {
-                                                Spacer(modifier = Modifier.height(14.dp))
-                                            }
+                                    week.forEach { cellIndex ->
+                                        val dayNumber = cellIndex - firstDayOffset + 1
+                                        if (dayNumber !in 1..daysInMonth) {
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(44.dp)
+                                            )
+                                        } else {
+                                            val date = yearMonth.atDay(dayNumber)
+                                            MoodCalendarDayCell(
+                                                date = date,
+                                                today = today,
+                                                isSelected = date == selectedDate,
+                                                record = moodsByDate[date.toString()],
+                                                moodOptions = moodOptions,
+                                                onClick = { selectedDate = date },
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
                                 }
@@ -1065,9 +1644,48 @@ private fun MoodCalendarCard(
                         }
                     }
                 }
+
+                // 底部下拉/收起把手（仅按住此处上下拖动或点击切换展开/收起）
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .pointerInput(Unit) {
+                            var dragSum = 0f
+                            var toggled = false
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    dragSum = 0f
+                                    toggled = false
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragSum += dragAmount
+                                    if (!currentExpanded && !toggled && dragSum > 36f) {
+                                        toggled = true
+                                        isExpanded = true
+                                    } else if (currentExpanded && !toggled && dragSum < -36f) {
+                                        toggled = true
+                                        isExpanded = false
+                                    }
+                                }
+                            )
+                        }
+                        .clickable { isExpanded = !isExpanded },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                    )
+                }
             }
 
-            selectedDate?.let { date ->
+            selectedDate.let { date ->
                 val record = moodsByDate[date.toString()]
                 Column(
                     modifier = Modifier
@@ -1125,44 +1743,123 @@ private fun MoodCalendarCard(
 }
 
 @Composable
+private fun MoodCalendarDayCell(
+    date: LocalDate,
+    today: LocalDate,
+    isSelected: Boolean,
+    record: MoodDayRecord?,
+    moodOptions: List<MoodOption>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val myEmoji = record?.myMood?.let { MoodCatalog.find(it.mood, moodOptions)?.emoji ?: "💗" }
+    val partnerEmoji = record?.partnerMood?.let { MoodCatalog.find(it.mood, moodOptions)?.emoji ?: "💗" }
+    val isToday = date == today
+    val isFuture = date.isAfter(today)
+
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                when {
+                    isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                }
+            )
+            .then(
+                if (isSelected) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isToday || isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    isToday -> MaterialTheme.colorScheme.primary
+                    isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+            )
+            when {
+                myEmoji != null && partnerEmoji != null -> {
+                    Text(
+                        text = "$myEmoji$partnerEmoji",
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
+                myEmoji != null || partnerEmoji != null -> {
+                    Text(
+                        text = myEmoji ?: partnerEmoji.orEmpty(),
+                        fontSize = 14.sp,
+                        maxLines = 1
+                    )
+                }
+                else -> {
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MoodCalendarDetailRow(
     ownerName: String,
     mood: MoodEntity?,
     moodOptions: List<MoodOption>
 ) {
     val option = mood?.let { MoodCatalog.find(it.mood, moodOptions) }
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(
-            text = "$ownerName：",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (mood == null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(
-                text = "未打卡",
+                text = "$ownerName：",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        } else {
-            Text(
-                text = "${option?.emoji ?: "💗"} ${option?.label ?: mood.mood}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (mood.note.isNotBlank()) {
+            if (mood == null) {
                 Text(
-                    text = "· ${mood.note}",
+                    text = "未打卡",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            } else {
+                Text(
+                    text = "${option?.emoji ?: "💗"} ${option?.label ?: mood.mood}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
+        }
+        if (mood != null && mood.note.isNotBlank()) {
+            Text(
+                text = mood.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -1179,9 +1876,9 @@ private fun RecentActivitySection(
             color = MaterialTheme.colorScheme.onBackground
         )
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = erCardModifier(Modifier.fillMaxWidth()),
             shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
         ) {
             Column(
                 modifier = Modifier
@@ -1227,7 +1924,7 @@ private fun RecentActivitySection(
                             )
                         }
                         Text(
-                            text = item.created.take(10),
+                            text = DateCalculator.formatUtcToLocalDate(item.created),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -1258,9 +1955,9 @@ private fun MoodTileCard(
     val option = mood?.let { MoodCatalog.find(it.mood, moodOptions) }
 
     Card(
-        modifier = modifier,
+        modifier = erCardModifier(modifier),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
     ) {
         Column(
             modifier = Modifier
@@ -1303,9 +2000,7 @@ private fun MoodTileCard(
                 Text(
                     text = mood.note.ifBlank { "记下了今天的心情" },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1336,13 +2031,13 @@ private fun CountdownRowCard(
         .clickable(onClick = onClick)
 
     Card(
-        modifier = baseModifier,
+        modifier = erCardModifier(baseModifier),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = if (item.daysRemaining == 0L) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
-                MaterialTheme.colorScheme.surface
+                erCardContainerColor()
             }
         )
     ) {
@@ -1371,7 +2066,8 @@ private fun CountdownRowCard(
                     }
                     if (item.isMilestone) {
                         TagPill(text = "里程碑")
-                    } else if (item.isLunar) {
+                    }
+                    if (item.isLunar) {
                         TagPill(text = "农历")
                     }
                 }
@@ -1454,6 +2150,7 @@ private fun MoodCheckInSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1505,9 +2202,17 @@ private fun MoodCheckInSheet(
 
             OutlinedTextField(
                 value = note,
-                onValueChange = { if (it.length <= 60) note = it },
+                onValueChange = { if (it.length <= 120) note = it },
                 label = { Text("想对 TA 说的一句话（可选）") },
-                singleLine = true,
+                minLines = 2,
+                maxLines = 4,
+                supportingText = {
+                    Text(
+                        text = "${note.length}/120",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.End
+                    )
+                },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1531,13 +2236,14 @@ private fun AnniversaryEditorDialog(
     initialItem: CountdownItem?,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (title: String, date: String, isLunar: Boolean, yearly: Boolean, pinned: Boolean) -> Unit,
+    onSave: (title: String, date: String, isLunar: Boolean, yearly: Boolean, isMilestone: Boolean, pinned: Boolean) -> Unit,
     onDelete: (() -> Unit)?
 ) {
     var title by remember { mutableStateOf(initialItem?.title.orEmpty()) }
     var dateText by remember { mutableStateOf(initialItem?.rawDate ?: LocalDate.now().toString()) }
     var isLunar by remember { mutableStateOf(initialItem?.isLunar ?: false) }
     var yearly by remember { mutableStateOf(initialItem?.yearly ?: true) }
+    var isMilestone by remember { mutableStateOf(initialItem?.isMilestone ?: false) }
     var pinned by remember { mutableStateOf(initialItem?.pinned ?: false) }
     var showInnerDatePicker by remember { mutableStateOf(false) }
 
@@ -1568,7 +2274,7 @@ private fun AnniversaryEditorDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("名称（如 她的生日、第一次见面）") },
+                    label = { Text("纪念日名称") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1604,11 +2310,21 @@ private fun AnniversaryEditorDialog(
                     Text("每年重复", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = yearly, onCheckedChange = { yearly = it })
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("设为里程碑", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = isMilestone, onCheckedChange = { isMilestone = it })
+                }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(title, dateText, isLunar, yearly, pinned) },
+                onClick = {
+                    onSave(title, dateText, isLunar, yearly, isMilestone, pinned)
+                },
                 enabled = !isSaving
             ) {
                 Text("保存")
@@ -1665,19 +2381,44 @@ private fun AnnouncementDetailDialog(
     onMarkRead: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    val s = LocalAppStrings.current
+    val imageList = remember(announcement) {
+        announcement.imageUrls.ifEmpty {
+            if (announcement.imageUrl.isNotBlank()) listOf(announcement.imageUrl) else emptyList()
+        }
+    }
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = s.systemAnnouncementLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (announcement.pinned) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "置顶",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
                 Text(
-                    text = "系统公告",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = announcement.title.ifBlank { "最新通知" },
+                    text = announcement.title.ifBlank { s.latestNoticeFallback },
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -1689,16 +2430,75 @@ private fun AnnouncementDetailDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (announcement.imageUrl.isNotBlank()) {
+                if (imageList.size == 1) {
                     AsyncImage(
-                        model = announcement.imageUrl,
+                        model = imageList.first(),
                         contentDescription = announcement.title,
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { previewImageUrl = announcement.imageUrl }
+                            .clickable { previewIndex = 0 }
                     )
+                } else if (imageList.size > 1) {
+                    val pagerState = rememberPagerState(pageCount = { imageList.size })
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(210.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                        ) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize()
+                            ) { page ->
+                                AsyncImage(
+                                    model = imageList[page],
+                                    contentDescription = "${announcement.title} ${page + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable { previewIndex = page }
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.52f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "${pagerState.currentPage + 1}/${imageList.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            repeat(imageList.size) { index ->
+                                val active = pagerState.currentPage == index
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (active) 7.dp else 5.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (active) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                        )
+                                )
+                            }
+                        }
+                    }
                 }
                 if (announcement.content.isNotBlank()) {
                     Text(
@@ -1709,7 +2509,10 @@ private fun AnnouncementDetailDialog(
                 }
                 if (announcement.created.length >= 10) {
                     Text(
-                        text = "发布于 ${announcement.created.take(10)}",
+                        text = String.format(
+                            s.publishedAtFmt,
+                            DateCalculator.formatUtcToLocalDate(announcement.created)
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1719,36 +2522,43 @@ private fun AnnouncementDetailDialog(
         confirmButton = {
             if (isUnread) {
                 Button(onClick = onMarkRead) {
-                    Text("已读")
+                    Text(s.markAsRead)
                 }
             } else {
                 TextButton(onClick = onDismiss) {
-                    Text("关闭")
+                    Text(s.close)
                 }
             }
         },
         dismissButton = {
             if (isUnread) {
                 TextButton(onClick = onDismiss) {
-                    Text("稍后再看")
+                    Text(s.later)
                 }
             }
         }
     )
 
-    previewImageUrl?.let { url ->
+    previewIndex?.let { startIndex ->
         AnnouncementImagePreviewDialog(
-            imageUrl = url,
-            onDismiss = { previewImageUrl = null }
+            imageUrls = imageList,
+            initialPage = startIndex,
+            onDismiss = { previewIndex = null }
         )
     }
 }
 
 @Composable
 private fun AnnouncementImagePreviewDialog(
-    imageUrl: String,
+    imageUrls: List<String>,
+    initialPage: Int = 0,
     onDismiss: () -> Unit
 ) {
+    if (imageUrls.isEmpty()) return
+    val pagerState = rememberPagerState(
+        initialPage = initialPage.coerceIn(0, imageUrls.lastIndex),
+        pageCount = { imageUrls.size }
+    )
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1757,16 +2567,43 @@ private fun AnnouncementImagePreviewDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.94f))
-                .clickable { onDismiss() }
         ) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = "公告大图",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
-            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = imageUrls[page],
+                        contentDescription = "公告大图 ${page + 1}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    )
+                }
+            }
+            if (imageUrls.size > 1) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 22.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${imageUrls.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White
+                    )
+                }
+            }
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
@@ -1791,11 +2628,16 @@ private fun AnnouncementsListDialog(
     onMarkAllRead: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedTab by remember { mutableStateOf(0) } // 0: 未读, 1: 历史
+    val s = LocalAppStrings.current
+    var selectedTab by remember { mutableStateOf(0) } // 0: 未读(含置顶), 1: 历史
     var selectedAnnouncement by remember { mutableStateOf<AnnouncementItem?>(null) }
     val unreadList = remember(announcements, readIds) { announcements.filter { it.id !in readIds } }
+    val pinnedList = remember(announcements) { announcements.filter { it.pinned } }
+    val unreadTabItems = remember(pinnedList, unreadList) {
+        pinnedList + unreadList.filter { !it.pinned }
+    }
     val historyList = remember(announcements, readIds) { announcements.filter { it.id in readIds } }
-    val displayList = if (selectedTab == 0) unreadList else historyList
+    val displayList = if (selectedTab == 0) unreadTabItems else historyList
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1805,10 +2647,10 @@ private fun AnnouncementsListDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("系统通知", style = MaterialTheme.typography.titleMedium)
+                Text(s.announcementsTitle, style = MaterialTheme.typography.titleMedium)
                 if (unreadList.isNotEmpty()) {
                     TextButton(onClick = onMarkAllRead) {
-                        Text("一键全部已读")
+                        Text(s.markAllRead)
                     }
                 }
             }
@@ -1822,12 +2664,12 @@ private fun AnnouncementsListDialog(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("未读 (${unreadList.size})") }
+                        text = { Text("${s.tabUnread} (${unreadList.size})") }
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("历史 (${historyList.size})") }
+                        text = { Text("${s.tabHistory} (${historyList.size})") }
                     )
                 }
 
@@ -1839,7 +2681,7 @@ private fun AnnouncementsListDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedTab == 0) "暂无未读公告" else "暂无历史公告",
+                            text = if (selectedTab == 0) s.noUnreadAnnouncements else s.noHistoryAnnouncements,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1874,17 +2716,37 @@ private fun AnnouncementsListDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = item.title.ifBlank { "系统公告" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (item.pinned) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "置顶",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = item.title.ifBlank { s.systemAnnouncementLabel },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                        }
                                         if (item.created.length >= 10) {
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = item.created.take(10),
+                                                text = DateCalculator.formatUtcToLocalDate(item.created),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1898,7 +2760,7 @@ private fun AnnouncementsListDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         val previewText = item.content.ifBlank {
-                                            if (item.imageUrl.isNotBlank()) "[图片公告]" else "点击查看详情"
+                                            if (item.imageUrl.isNotBlank()) s.imageAnnouncementTag else s.tapForDetail
                                         }
                                         Text(
                                             text = previewText,
@@ -1909,14 +2771,32 @@ private fun AnnouncementsListDialog(
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (item.imageUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = item.imageUrl,
-                                                contentDescription = item.title,
-                                                contentScale = ContentScale.Crop,
+                                            Box(
                                                 modifier = Modifier
                                                     .size(44.dp)
                                                     .clip(RoundedCornerShape(8.dp))
-                                            )
+                                            ) {
+                                                AsyncImage(
+                                                    model = item.imageUrl,
+                                                    contentDescription = item.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                                if (item.imageUrls.size > 1) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .background(Color.Black.copy(alpha = 0.6f))
+                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "${item.imageUrls.size}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1928,7 +2808,7 @@ private fun AnnouncementsListDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("关闭")
+                Text(s.close)
             }
         }
     )
@@ -1944,5 +2824,90 @@ private fun AnnouncementsListDialog(
             },
             onDismiss = { selectedAnnouncement = null }
         )
+    }
+}
+
+@Composable
+private fun HomeBucketListCard(
+    totalCount: Int,
+    doneCount: Int,
+    nextTitle: String,
+    onClick: () -> Unit
+) {
+    val progress = if (totalCount > 0) doneCount.toFloat() / totalCount.toFloat() else 0f
+    Card(
+        modifier = erCardModifier(Modifier.fillMaxWidth())
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(text = "🎯", fontSize = 18.sp)
+                    Text(
+                        text = "恋爱清单",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = if (totalCount == 0) "去添加目标" else "已达成 $doneCount / $totalCount",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (totalCount > 0) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    strokeCap = StrokeCap.Round
+                )
+            }
+
+            val subtitle = when {
+                totalCount == 0 -> "从 28 项浪漫模板或自定义愿望开始，记录一起完成的里程碑 ✨"
+                nextTitle.isNotBlank() -> "下一个约定：$nextTitle"
+                else -> "当前恋爱清单已全部达成 🎉 点进去再添加新约定吧"
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

@@ -15,5 +15,8 @@ data class DiaryEntity(
     val visibility: String,
     val diaryDate: String,
     val pin: String = "",
+    val pinned: Boolean = false,
+    val voiceUrl: String = "",
+    val voiceDuration: Int = 0,
     val created: String
 )

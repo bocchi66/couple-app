@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import coil3.imageLoader
 import com.er.forever.BuildConfig
 import com.er.forever.core.datastore.SessionManager
+import com.er.forever.core.i18n.AppLanguage
 import com.er.forever.core.model.CustomMoodItem
 import com.er.forever.core.model.HomeModuleConfig
 import com.er.forever.core.model.PersonalizationDefaults
@@ -18,12 +19,17 @@ import com.er.forever.core.network.dto.AppVersionDto
 import com.er.forever.core.network.dto.BackupPreviewSummary
 import com.er.forever.core.network.dto.ExportBackupRequest
 import com.er.forever.core.push.PushManager
+import com.er.forever.core.ui.component.ProBadgeStyle
+import com.er.forever.core.ui.theme.AppBackgroundStyle
+import com.er.forever.core.ui.theme.AppBackgroundType
 import com.er.forever.core.ui.theme.ErThemeMode
 import com.er.forever.core.ui.theme.ErThemePalette
 import com.er.forever.core.ui.theme.HomeCardBgType
 import com.er.forever.core.ui.theme.HomeCardStyle
+import com.er.forever.core.ui.theme.LiquidGlassStyle
 import com.er.forever.core.update.UpdateManager
 import com.er.forever.core.util.AvatarUtils
+import com.er.forever.core.util.BackupZipHelper
 import com.er.forever.core.util.DateCalculator
 import com.er.forever.data.repository.AuthRepository
 import com.er.forever.data.repository.DiaryRepository
@@ -47,11 +53,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import javax.inject.Inject
+import javax.inject.Named
 
 data class ProfileUiState(
     val selfNickname: String = "",
@@ -59,15 +69,32 @@ data class ProfileUiState(
     val selfAvatarUrl: String? = null,
     val selfBirthday: String = "",
     val selfBirthdayLunar: Boolean = false,
+    val selfIsPro: Boolean = false,
+    val selfBadgeText: String = "",
+    val availableBadges: List<String> = emptyList(),
+    val equippedBadgePreference: String = "",
+    val proBadgeStyle: ProBadgeStyle = ProBadgeStyle.BLACK_GOLD,
+    val trialNoticeEnabled: Boolean = false,
+    val trialRemainingDays: Int? = null,
     val partnerNickname: String = "",
     val partnerEmail: String = "",
     val partnerAvatarUrl: String? = null,
+    val partnerBirthday: String = "",
+    val partnerBirthdayLunar: Boolean = false,
+    val partnerIsPro: Boolean = false,
+    val partnerBadgeText: String = "",
+    val partnerEquippedBadge: String = "",
+    val partnerProBadgeStyle: ProBadgeStyle = ProBadgeStyle.BLACK_GOLD,
     val isBotPartner: Boolean = false,
     val homeTitle: String = "我们俩",
     val baseUrl: String = "",
     val themePalette: ErThemePalette = ErThemePalette.ROSE,
     val themeMode: ErThemeMode = ErThemeMode.SYSTEM,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val homeCardStyle: HomeCardStyle = HomeCardStyle(),
+    val appBackgroundStyle: AppBackgroundStyle = AppBackgroundStyle(),
+    val liquidGlassEnabled: Boolean = false,
+    val liquidGlassStyle: LiquidGlassStyle = LiquidGlassStyle(),
     val homeLayout: List<HomeModuleConfig> = PersonalizationDefaults.DEFAULT_HOME_LAYOUT,
     val customMoods: List<CustomMoodItem> = PersonalizationDefaults.DEFAULT_HOME_MOODS,
     val diaryMoodTags: List<String> = PersonalizationDefaults.DEFAULT_DIARY_MOOD_TAGS,
@@ -80,12 +107,52 @@ data class ProfileUiState(
     val passwordCodeCountdown: Int = 0,
     val isSendingPasswordCode: Boolean = false,
     val isBackupBusy: Boolean = false,
+    val backupProgressText: String? = null,
     val importPreview: BackupPreviewSummary? = null,
     val isSaving: Boolean = false,
     val isUploadingAvatar: Boolean = false,
     val message: String? = null,
     val errorMessage: String? = null
-)
+) {
+    val hasBadge: Boolean get() = availableBadges.isNotEmpty()
+    val equippedBadgeText: String?
+        get() {
+            if (availableBadges.isEmpty()) return null
+            if (equippedBadgePreference == SessionManager.BADGE_EQUIPPED_NONE) return null
+            if (equippedBadgePreference.isNotBlank() && equippedBadgePreference in availableBadges) {
+                return equippedBadgePreference
+            }
+            // 默认优先展示 PRO（若无 PRO 则展示第一个特殊铭牌）
+            return availableBadges.first()
+        }
+    val initialEquippedSelection: String
+        get() = if (equippedBadgePreference == SessionManager.BADGE_EQUIPPED_NONE) {
+            SessionManager.BADGE_EQUIPPED_NONE
+        } else {
+            equippedBadgeText ?: availableBadges.firstOrNull().orEmpty()
+        }
+    val displayBadgeText: String get() = equippedBadgeText ?: availableBadges.firstOrNull() ?: "PRO"
+    val showFreeTrialBadge: Boolean get() = trialNoticeEnabled && !hasBadge && trialRemainingDays != null
+    val partnerDisplayBadgeText: String?
+        get() {
+            val list = mutableListOf<String>()
+            if (partnerIsPro) list.add("PRO")
+            partnerBadgeText.split(Regex("[,，\\n\\r]+"))
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .forEach { badge ->
+                    if (list.none { it.equals(badge, ignoreCase = true) }) {
+                        list.add(badge)
+                    }
+                }
+            if (list.isEmpty()) return null
+            if (partnerEquippedBadge == SessionManager.BADGE_EQUIPPED_NONE) return null
+            if (partnerEquippedBadge.isNotBlank() && partnerEquippedBadge in list) {
+                return partnerEquippedBadge
+            }
+            return list.first()
+        }
+}
 
 private data class ProfileControlState(
     val cacheSizeText: String = "计算中...",
@@ -94,6 +161,7 @@ private data class ProfileControlState(
     val passwordCodeCountdown: Int = 0,
     val isSendingPasswordCode: Boolean = false,
     val isBackupBusy: Boolean = false,
+    val backupProgressText: String? = null,
     val importPreview: BackupPreviewSummary? = null,
     val isSaving: Boolean = false,
     val isUploadingAvatar: Boolean = false,
@@ -108,6 +176,7 @@ class ProfileViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val pushManager: PushManager,
     private val api: PocketBaseApi,
+    @Named("plain") private val plainOkHttpClient: OkHttpClient,
     private val homeRepository: HomeRepository,
     private val diaryRepository: DiaryRepository,
     private val houseRepository: HouseRepository,
@@ -134,12 +203,22 @@ class ProfileViewModel @Inject constructor(
             avatar = selfUser?.avatar.orEmpty(),
             avatarKey = selfUser?.avatarKey.orEmpty()
         )
+        val isPro = selfUser?.isPro == true
+        val rawBadgeText = selfUser?.badgeText.orEmpty()
+        val availableBadges = buildAvailableBadges(isPro = isPro, rawBadgeText = rawBadgeText)
         ProfileUiState(
             selfNickname = selfUser?.nickname?.ifBlank { session.nickname } ?: session.nickname,
             selfEmail = selfUser?.email?.ifBlank { session.email } ?: session.email,
             selfAvatarUrl = avatarUrl,
             selfBirthday = selfUser?.birthday.orEmpty(),
             selfBirthdayLunar = selfUser?.birthdayLunar ?: false,
+            selfIsPro = isPro,
+            selfBadgeText = rawBadgeText,
+            availableBadges = availableBadges,
+            equippedBadgePreference = session.equippedBadge,
+            proBadgeStyle = ProBadgeStyle.fromKey(session.proBadgeStyle),
+            trialNoticeEnabled = session.trialNoticeEnabled,
+            trialRemainingDays = computeTrialRemainingDays(selfUser?.created.orEmpty()),
             partnerNickname = partnerUser?.nickname.orEmpty(),
             partnerEmail = partnerUser?.email.orEmpty(),
             partnerAvatarUrl = AvatarUtils.buildAvatarUrl(
@@ -148,12 +227,22 @@ class ProfileViewModel @Inject constructor(
                 avatar = partnerUser?.avatar.orEmpty(),
                 avatarKey = partnerUser?.avatarKey.orEmpty()
             ),
+            partnerBirthday = partnerUser?.birthday.orEmpty(),
+            partnerBirthdayLunar = partnerUser?.birthdayLunar ?: false,
+            partnerIsPro = partnerUser?.isPro == true,
+            partnerBadgeText = partnerUser?.badgeText.orEmpty(),
+            partnerEquippedBadge = partnerUser?.equippedBadge.orEmpty(),
+            partnerProBadgeStyle = ProBadgeStyle.fromKey(partnerUser?.proBadgeStyle),
             isBotPartner = couple?.isBotPartner == true || partnerUser?.isBot == true,
             homeTitle = couple?.homeTitle?.ifBlank { "我们俩" } ?: "我们俩",
             baseUrl = session.baseUrl,
             themePalette = ErThemePalette.fromKey(session.themePalette),
             themeMode = ErThemeMode.fromKey(session.themeMode),
+            appLanguage = AppLanguage.fromKey(session.appLanguage),
             homeCardStyle = session.homeCardStyle,
+            appBackgroundStyle = session.appBackgroundStyle,
+            liquidGlassEnabled = session.liquidGlassStyle.enabled,
+            liquidGlassStyle = session.liquidGlassStyle,
             homeLayout = PersonalizationDefaults.decodeHomeLayout(session.homeLayoutJson),
             customMoods = PersonalizationDefaults.decodeCustomMoods(couple?.customMoodsJson.orEmpty()),
             diaryMoodTags = PersonalizationDefaults.decodeStringTags(
@@ -179,6 +268,7 @@ class ProfileViewModel @Inject constructor(
             passwordCodeCountdown = ctrl.passwordCodeCountdown,
             isSendingPasswordCode = ctrl.isSendingPasswordCode,
             isBackupBusy = ctrl.isBackupBusy,
+            backupProgressText = ctrl.backupProgressText,
             importPreview = ctrl.importPreview,
             isSaving = ctrl.isSaving,
             isUploadingAvatar = ctrl.isUploadingAvatar,
@@ -190,6 +280,12 @@ class ProfileViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ProfileUiState()
     )
+
+    fun refreshUserStatus() {
+        viewModelScope.launch {
+            authRepository.fetchCoupleMe()
+        }
+    }
 
     fun uploadAvatar(uri: Uri) {
         viewModelScope.launch {
@@ -231,6 +327,9 @@ class ProfileViewModel @Inject constructor(
         nickname: String,
         birthday: String,
         birthdayLunar: Boolean,
+        avatarUri: Uri? = null,
+        proBadgeStyle: ProBadgeStyle? = null,
+        equippedBadge: String? = null,
         onDone: () -> Unit
     ) {
         if (nickname.isBlank()) {
@@ -245,19 +344,44 @@ class ProfileViewModel @Inject constructor(
 
         viewModelScope.launch {
             controlState.update { it.copy(isSaving = true, message = null, errorMessage = null) }
-            authRepository.updateProfile(nickname, trimmedBirthday, birthdayLunar)
-                .onSuccess {
-                    controlState.update { it.copy(isSaving = false, message = "个人信息已保存") }
-                    onDone()
+            runCatching {
+                val badgeToSave = if (uiState.value.hasBadge) {
+                    equippedBadge ?: uiState.value.equippedBadgePreference
+                } else {
+                    null
                 }
-                .onFailure { throwable ->
-                    controlState.update {
-                        it.copy(
-                            isSaving = false,
-                            errorMessage = NetworkErrorMapper.toMessage(throwable)
-                        )
-                    }
+                val styleToSave = if (uiState.value.hasBadge) {
+                    (proBadgeStyle ?: uiState.value.proBadgeStyle).key
+                } else {
+                    null
                 }
+                if (badgeToSave != null) {
+                    sessionManager.updateEquippedBadge(badgeToSave)
+                }
+                if (styleToSave != null) {
+                    sessionManager.updateProBadgeStyle(styleToSave)
+                }
+                if (avatarUri != null) {
+                    authRepository.uploadAvatar(avatarUri).getOrThrow()
+                }
+                authRepository.updateProfile(
+                    nickname = nickname,
+                    birthday = birthday,
+                    birthdayLunar = birthdayLunar,
+                    equippedBadge = badgeToSave,
+                    proBadgeStyle = styleToSave
+                ).getOrThrow()
+            }.onSuccess {
+                controlState.update { it.copy(isSaving = false, message = "个人信息已保存") }
+                onDone()
+            }.onFailure { throwable ->
+                controlState.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = NetworkErrorMapper.toMessage(throwable)
+                    )
+                }
+            }
         }
     }
 
@@ -273,9 +397,95 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun selectLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            sessionManager.updateAppLanguage(language.name)
+        }
+    }
+
     fun updateHomeCardStyle(style: HomeCardStyle) {
         viewModelScope.launch {
             sessionManager.updateHomeCardStyle(style)
+        }
+    }
+
+    fun updateAppBackgroundStyle(style: AppBackgroundStyle) {
+        viewModelScope.launch {
+            sessionManager.updateAppBackgroundStyle(style)
+        }
+    }
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            sessionManager.setLiquidGlassEnabled(enabled)
+        }
+    }
+
+    fun updateLiquidGlassStyle(style: LiquidGlassStyle) {
+        viewModelScope.launch {
+            sessionManager.updateLiquidGlassStyle(style)
+        }
+    }
+
+    fun saveCustomAppBackgroundImage(uri: Uri, currentStyle: AppBackgroundStyle) {
+        viewModelScope.launch {
+            controlState.update { it.copy(isSaving = true, message = null, errorMessage = null) }
+            runCatching {
+                val filePath = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("无法读取所选图片")
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                    var sample = 1
+                    while (maxDim / sample > 2048) sample *= 2
+                    val decoded = BitmapFactory.decodeByteArray(
+                        bytes,
+                        0,
+                        bytes.size,
+                        BitmapFactory.Options().apply { inSampleSize = sample }
+                    ) ?: throw IllegalStateException("图片解码失败")
+
+                    val scale = minOf(1600f / decoded.width, 1600f / decoded.height, 1f)
+                    val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+                    val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+                    val scaled = if (scale < 1f) {
+                        Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                            if (it != decoded) decoded.recycle()
+                        }
+                    } else {
+                        decoded
+                    }
+
+                    context.filesDir.listFiles()?.forEach { f ->
+                        if (f.name.startsWith("app_bg_custom_") && f.name.endsWith(".jpg")) {
+                            f.delete()
+                        }
+                    }
+                    val outFile = File(context.filesDir, "app_bg_custom_${System.currentTimeMillis()}.jpg")
+                    outFile.outputStream().use { out ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                    }
+                    scaled.recycle()
+                    outFile.absolutePath
+                }
+
+                sessionManager.updateAppBackgroundStyle(
+                    currentStyle.copy(
+                        type = AppBackgroundType.CUSTOM_IMAGE,
+                        customImagePath = filePath
+                    )
+                )
+            }.onSuccess {
+                controlState.update { it.copy(isSaving = false, message = "已应用本地背景图片") }
+            }.onFailure { throwable ->
+                controlState.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = throwable.message ?: "保存背景图片失败"
+                    )
+                }
+            }
         }
     }
 
@@ -618,16 +828,74 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun parseBackupFromUri(uri: Uri) {
+    fun exportBackupZipToUri(uri: Uri, modules: List<String>, onDone: () -> Unit) {
+        if (modules.isEmpty()) {
+            controlState.update { it.copy(errorMessage = "请至少选择一个导出模块") }
+            return
+        }
         viewModelScope.launch {
-            controlState.update { it.copy(isBackupBusy = true, message = null, errorMessage = null) }
+            controlState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    backupProgressText = "正在导出备份数据...",
+                    message = null,
+                    errorMessage = null
+                )
+            }
             runCatching {
                 val raw = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        input.bufferedReader(Charsets.UTF_8).readText()
-                    } ?: throw IllegalStateException("无法读取所选文件")
+                    api.exportBackup(ExportBackupRequest(modules)).string()
                 }
-                val root = JSONObject(raw)
+                withContext(Dispatchers.IO) {
+                    BackupZipHelper.writeZipBackup(
+                        context = context,
+                        uri = uri,
+                        rawJson = raw,
+                        plainClient = plainOkHttpClient,
+                        onProgress = { progress ->
+                            controlState.update { it.copy(backupProgressText = progress) }
+                        }
+                    )
+                }
+            }.onSuccess { stats ->
+                val tip = if (stats.failedCount > 0) {
+                    "ZIP 备份已保存（${stats.downloadedCount} 个媒体成功，${stats.failedCount} 个跳过）"
+                } else if (stats.downloadedCount > 0) {
+                    "ZIP 备份已保存（含 ${stats.downloadedCount} 个媒体文件）"
+                } else {
+                    "ZIP 备份已导出保存"
+                }
+                controlState.update {
+                    it.copy(isBackupBusy = false, backupProgressText = null, message = tip)
+                }
+                onDone()
+            }.onFailure { throwable ->
+                controlState.update {
+                    it.copy(
+                        isBackupBusy = false,
+                        backupProgressText = null,
+                        errorMessage = NetworkErrorMapper.toMessage(throwable)
+                    )
+                }
+            }
+        }
+    }
+
+    fun parseBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            controlState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    backupProgressText = "正在解析备份文件...",
+                    message = null,
+                    errorMessage = null
+                )
+            }
+            runCatching {
+                val parsed = withContext(Dispatchers.IO) {
+                    BackupZipHelper.readAndInspectBackup(context, uri)
+                }
+                val root = JSONObject(parsed.rawJson)
                 if (root.optInt("schema_version", 0) != 1 || !root.has("data")) {
                     throw IllegalStateException("不支持的备份文件格式")
                 }
@@ -645,17 +913,26 @@ class ProfileViewModel @Inject constructor(
                     data.optJSONArray("points_ledger")?.let { add("积分流水" to it.length()) }
                 }
                 BackupPreviewSummary(
-                    rawJson = raw,
-                    exportedAt = root.optString("exported_at").take(19).replace("T", " "),
+                    rawJson = parsed.rawJson,
+                    exportedAt = DateCalculator.formatUtcToLocalDateTime(
+                        root.optString("exported_at"),
+                        "yyyy-MM-dd HH:mm:ss"
+                    ),
                     moduleCounts = counts,
-                    totalRecords = counts.sumOf { it.second }
+                    totalRecords = counts.sumOf { it.second },
+                    isZip = parsed.isZip,
+                    sourceUri = if (parsed.isZip) uri else null,
+                    mediaCount = parsed.mediaCount
                 )
             }.onSuccess { preview ->
-                controlState.update { it.copy(isBackupBusy = false, importPreview = preview) }
+                controlState.update {
+                    it.copy(isBackupBusy = false, backupProgressText = null, importPreview = preview)
+                }
             }.onFailure { throwable ->
                 controlState.update {
                     it.copy(
                         isBackupBusy = false,
+                        backupProgressText = null,
                         errorMessage = throwable.message ?: "解析备份文件失败"
                     )
                 }
@@ -670,9 +947,33 @@ class ProfileViewModel @Inject constructor(
     fun confirmImportBackup(onDone: () -> Unit) {
         val preview = controlState.value.importPreview ?: return
         viewModelScope.launch {
-            controlState.update { it.copy(isBackupBusy = true, message = null, errorMessage = null) }
+            controlState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    backupProgressText = if (preview.isZip) "准备上传备份媒体..." else "正在导入数据...",
+                    message = null,
+                    errorMessage = null
+                )
+            }
             runCatching {
-                val body = preview.rawJson.toRequestBody("application/json; charset=utf-8".toMediaType())
+                val finalJson = if (preview.isZip && preview.sourceUri != null) {
+                    withContext(Dispatchers.IO) {
+                        BackupZipHelper.prepareZipImportJson(
+                            context = context,
+                            uri = preview.sourceUri,
+                            rawJson = preview.rawJson,
+                            api = api,
+                            plainClient = plainOkHttpClient,
+                            onProgress = { progress ->
+                                controlState.update { it.copy(backupProgressText = progress) }
+                            }
+                        )
+                    }
+                } else {
+                    preview.rawJson
+                }
+                controlState.update { it.copy(backupProgressText = "正在写入恢复数据...") }
+                val body = finalJson.toRequestBody("application/json; charset=utf-8".toMediaType())
                 val res = api.importBackup(body)
                 coroutineScope {
                     listOf(
@@ -687,6 +988,7 @@ class ProfileViewModel @Inject constructor(
                 controlState.update {
                     it.copy(
                         isBackupBusy = false,
+                        backupProgressText = null,
                         importPreview = null,
                         message = res.detail.ifBlank { "导入完成：新增 ${res.totalImported} 条，跳过重复 ${res.totalSkipped} 条" }
                     )
@@ -696,6 +998,7 @@ class ProfileViewModel @Inject constructor(
                 controlState.update {
                     it.copy(
                         isBackupBusy = false,
+                        backupProgressText = null,
                         errorMessage = NetworkErrorMapper.toMessage(throwable)
                     )
                 }
@@ -761,5 +1064,28 @@ class ProfileViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    private fun buildAvailableBadges(isPro: Boolean, rawBadgeText: String): List<String> {
+        val list = mutableListOf<String>()
+        if (isPro) {
+            list.add("PRO")
+        }
+        rawBadgeText.split(Regex("[,，\\n\\r]+"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .forEach { badge ->
+                if (list.none { it.equals(badge, ignoreCase = true) }) {
+                    list.add(badge)
+                }
+            }
+        return list
+    }
+
+    private fun computeTrialRemainingDays(createdRaw: String): Int? {
+        val localDateStr = DateCalculator.formatUtcToLocalDate(createdRaw)
+        val createdDate = DateCalculator.parseLocalDateOrNull(localDateStr) ?: return null
+        val elapsedDays = ChronoUnit.DAYS.between(createdDate, LocalDate.now()).coerceAtLeast(0L).toInt()
+        return (30 - elapsedDays).coerceAtLeast(0)
     }
 }

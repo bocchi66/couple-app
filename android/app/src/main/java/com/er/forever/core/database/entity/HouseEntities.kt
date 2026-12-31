@@ -19,6 +19,7 @@ data class TodoEntity(
     val title: String,
     val assignee: String,
     val due: String,
+    val endTime: String = "",
     val done: Boolean,
     val doneBy: String,
     val choreTemplate: String,

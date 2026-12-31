@@ -4,6 +4,7 @@ import { msgSecCheck } from '@/api/auth'
 import { normalizeStringArray } from '@/api/diary'
 import { createPin, updatePin } from '@/api/map'
 import { uploadImage } from '@/api/upload'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import type { PinCategory, PinRecord, PoiItem } from '@/types/api'
@@ -32,6 +33,7 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
+const { t } = useI18n()
 
 const popupVisible = computed({
   get: () => props.modelValue,
@@ -113,7 +115,7 @@ function handleChoosePhotos() {
   if (uploading.value) return
   const remain = 9 - images.value.length
   if (remain <= 0) {
-    uni.showToast({ title: '最多添加 9 张照片', icon: 'none' })
+    uni.showToast({ title: t('diaryEdit.maxPhotos'), icon: 'none' })
     return
   }
   uni.chooseImage({
@@ -129,7 +131,7 @@ function handleChoosePhotos() {
           images.value = [...images.value, uploaded.publicUrl]
         }
       } catch (err) {
-        const message = err instanceof Error ? err.message : '上传图片失败'
+        const message = err instanceof Error ? err.message : t('common.opFailed')
         uni.showToast({ title: message, icon: 'none' })
       } finally {
         uploading.value = false
@@ -146,13 +148,13 @@ async function handleSave() {
   if (saving.value || uploading.value) return
   const cleanName = name.value.trim()
   if (!cleanName) {
-    uni.showToast({ title: '请输入店名或地点名称', icon: 'none' })
+    uni.showToast({ title: t('pinEdit.needName'), icon: 'none' })
     return
   }
   const coupleId = authStore.couple?.id
   const userId = authStore.user?.id
   if (!coupleId || !userId) {
-    uni.showToast({ title: '请先登录并完成配对', icon: 'none' })
+    uni.showToast({ title: t('diaryEdit.needPair'), icon: 'none' })
     return
   }
 
@@ -162,7 +164,7 @@ async function handleSave() {
     if (textToCheck) {
       const check = await msgSecCheck(textToCheck, 2)
       if (!check.passed) {
-        uni.showToast({ title: '内容包含违规词汇，请修改后再保存', icon: 'none' })
+        uni.showToast({ title: t('diaryEdit.secBlocked'), icon: 'none' })
         return
       }
     }
@@ -179,7 +181,7 @@ async function handleSave() {
         images: images.value,
         visited_at: visitedAt.value,
       })
-      uni.showToast({ title: '足迹已更新', icon: 'success' })
+      uni.showToast({ title: t('pinEdit.updated'), icon: 'success' })
     } else {
       saved = await createPin({
         couple: coupleId,
@@ -197,12 +199,12 @@ async function handleSave() {
         images: images.value,
         visited_at: visitedAt.value,
       })
-      uni.showToast({ title: '足迹已点亮 💗', icon: 'success' })
+      uni.showToast({ title: t('pinEdit.created'), icon: 'success' })
     }
     popupVisible.value = false
     emit('saved', saved)
   } catch (err) {
-    const message = err instanceof Error ? err.message : '保存失败'
+    const message = err instanceof Error ? err.message : t('common.saveFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     saving.value = false
@@ -219,7 +221,7 @@ async function handleSave() {
     <scroll-view scroll-y class="sheet-scroll">
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
         <view class="handle-bar" />
-        <text class="modal-title">{{ editingPin ? '编辑足迹' : '插下新足迹' }}</text>
+        <text class="modal-title">{{ editingPin ? t('pinEdit.editTitle') : t('pinEdit.newTitle') }}</text>
 
         <view class="cat-row">
           <view
@@ -227,14 +229,14 @@ async function handleSave() {
             :class="{ active: category === 'food' }"
             @click="category = 'food'"
           >
-            <text class="cat-text">🍜 美食探店</text>
+            <text class="cat-text">🍜 {{ t('map.catFood') }}</text>
           </view>
           <view
             class="cat-chip"
             :class="{ active: category === 'travel' }"
             @click="category = 'travel'"
           >
-            <text class="cat-text">✈️ 旅行足迹</text>
+            <text class="cat-text">✈️ {{ t('map.catTravel') }}</text>
           </view>
         </view>
 
@@ -243,7 +245,7 @@ async function handleSave() {
           class="er-input"
           type="text"
           maxlength="80"
-          placeholder="店名 / 地点名称"
+          :placeholder="t('pinEdit.namePlaceholder')"
         />
 
         <input
@@ -251,7 +253,7 @@ async function handleSave() {
           class="er-input"
           type="text"
           maxlength="40"
-          placeholder="所在城市（用于点亮城市统计）"
+          :placeholder="t('pinEdit.cityPlaceholder')"
         />
 
         <input
@@ -259,18 +261,18 @@ async function handleSave() {
           class="er-input"
           type="text"
           maxlength="200"
-          placeholder="详细地址"
+          :placeholder="t('pinEdit.addrPlaceholder')"
         />
 
         <picker mode="date" :value="visitedAt" @change="onDateChange">
           <view class="er-input picker-row">
-            <text class="picker-label">打卡日期</text>
+            <text class="picker-label">{{ t('pinEdit.visitedAt') }}</text>
             <text class="picker-val">{{ visitedAt }} 📅</text>
           </view>
         </picker>
 
         <view class="rating-row">
-          <text class="rating-label">评分：</text>
+          <text class="rating-label">{{ t('pinEdit.rating') }}：</text>
           <view class="stars-wrap">
             <text
               v-for="s in [1, 2, 3, 4, 5]"
@@ -288,13 +290,13 @@ async function handleSave() {
           v-model="review"
           class="review-textarea"
           maxlength="1000"
-          placeholder="合照评价 / 小故事"
+          :placeholder="t('pinEdit.reviewPlaceholder')"
         />
 
         <view class="photo-bar">
           <view class="photo-btn" @click="handleChoosePhotos">
             <text class="photo-btn-text">
-              {{ uploading ? '上传中...' : `🖼️ 添加合照 (${images.length}/9)` }}
+              {{ uploading ? t('common.loading') : `🖼️ ${t('pinEdit.photos', { n: images.length })}` }}
             </text>
           </view>
         </view>
@@ -314,7 +316,7 @@ async function handleSave() {
           :loading="saving || uploading"
           @click="handleSave"
         >
-          保存足迹
+          {{ t('pinEdit.save') }}
         </wd-button>
       </view>
     </scroll-view>

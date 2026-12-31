@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { onLaunch, onShow } from '@dcloudio/uni-app'
 import { useAuthStore } from '@/stores/auth'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import { useThemeStore } from '@/stores/theme'
 
 onLaunch(() => {
   const themeStore = useThemeStore()
+  const remoteConfigStore = useRemoteConfigStore()
+  remoteConfigStore.fetchPublicConfig(true).catch(() => {})
   if (typeof uni.onThemeChange === 'function') {
     uni.onThemeChange((res) => {
       themeStore.setSystemDark(res.theme === 'dark')
@@ -27,19 +30,19 @@ onLaunch(() => {
     })
   }
 
-  const authStore = useAuthStore()
-  if (authStore.isLoggedIn) {
-    authStore.syncCoupleStatus({ force: true, redirectOnUnbound: true }).catch(() => {})
-  }
+  // 首次冷启动由具体页面 onShow 触发状态同步，避免与 appLaunch 路由冲突
 })
 
 onShow(() => {
   const themeStore = useThemeStore()
   themeStore.applyNativeChrome()
 
+  const remoteConfigStore = useRemoteConfigStore()
+  remoteConfigStore.fetchPublicConfig(true).catch(() => {})
+
   const authStore = useAuthStore()
   if (authStore.isLoggedIn) {
-    authStore.syncCoupleStatus({ redirectOnUnbound: true }).catch(() => {})
+    authStore.syncCoupleStatus({ redirectOnUnbound: false }).catch(() => {})
   }
 })
 </script>

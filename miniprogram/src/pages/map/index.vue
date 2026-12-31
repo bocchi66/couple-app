@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, getCurrentInstance, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { listPins, normalizeStringArray } from '@/api/diary'
 import {
@@ -9,15 +9,18 @@ import {
   reportUserLocation,
 } from '@/api/map'
 import PinDetailModal from '@/components/PinDetailModal.vue'
+import CustomTabBar from '@/components/CustomTabBar.vue'
 import PinEditorModal, { type InitialPinDraft } from '@/components/PinEditorModal.vue'
 import PoiSearchModal from '@/components/PoiSearchModal.vue'
-import UnpairedGateCard from '@/components/UnpairedGateCard.vue'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
 import { useMapFocusStore } from '@/stores/mapFocus'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import { useThemeStore } from '@/stores/theme'
 import type { PinRecord, PoiItem, UserLocationRecord } from '@/types/api'
 import { formatRelativeTime } from '@/utils/date'
 import { ensurePageAccess } from '@/utils/guard'
+import { getDemoPins, promptLoginOrPair } from '@/utils/guestDemo'
 
 const CHINA_CENTER_LAT = 35.8617
 const CHINA_CENTER_LNG = 104.1954
@@ -26,6 +29,11 @@ const CHINA_DEFAULT_SCALE = 4
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const mapFocusStore = useMapFocusStore()
+const remoteConfigStore = useRemoteConfigStore()
+const { t, applyNavTitle } = useI18n()
+const pageInstance = getCurrentInstance()
+
+let hasAutoFittedCoupleBounds = false
 
 const mapLat = ref(CHINA_CENTER_LAT)
 const mapLng = ref(CHINA_CENTER_LNG)
@@ -63,7 +71,7 @@ const litCitiesCount = computed(() => {
 const cityPinGroups = computed(() => {
   const map = new Map<string, PinRecord[]>()
   for (const p of pins.value) {
-    const cityName = (p.city || '').trim() || '其他地点'
+    const cityName = (p.city || '').trim() || t('map.otherCity')
     const list = map.get(cityName) || []
     list.push(p)
     map.set(cityName, list)
@@ -95,17 +103,17 @@ const distanceLabel = computed(() => {
     (!me.lat && !me.lng) ||
     (!ta.lat && !ta.lng)
   ) {
-    return '暂未获取到双方距离'
+    return t('map.noDist')
   }
   const meters = calcDistanceMeters(me.lat, me.lng, ta.lat, ta.lng)
-  return `相距 ${formatDistance(meters)}`
+  return t('map.distPrefix', { dist: formatDistance(meters) })
 })
 
 const partnerTimeLabel = computed(() => {
   const ta = partnerLocation.value
-  if (!ta) return '对方暂未定位'
-  if (!ta.sharing) return '对方已关闭共享'
-  return ta.updated_at ? `对方 ${formatRelativeTime(ta.updated_at)}` : '对方已定位'
+  if (!ta) return t('map.taNoLoc')
+  if (!ta.sharing) return t('map.taOff')
+  return ta.updated_at ? t('map.taTime', { time: formatRelativeTime(ta.updated_at) }) : t('map.taLocated')
 })
 
 interface MarkerMeta {
@@ -153,7 +161,7 @@ const markerBundle = computed(() => {
       width: 28,
       height: 34,
       callout: {
-        content: `💗 ${authStore.partner?.nickname || 'TA'}`,
+        content: `💗 ${authStore.partner?.nickname || t('common.ta')}`,
         color: '#FFFFFF',
         fontSize: 12,
         borderRadius: 12,
@@ -175,7 +183,7 @@ const markerBundle = computed(() => {
       width: 28,
       height: 34,
       callout: {
-        content: `📍 ${authStore.user?.nickname || '我'}`,
+        content: `📍 ${authStore.user?.nickname || t('common.me')}`,
         color: '#FFFFFF',
         fontSize: 12,
         borderRadius: 12,
@@ -190,8 +198,20 @@ const markerBundle = computed(() => {
   return { markers, metaMap }
 })
 
+function promptPreviewAction() {
+  promptLoginOrPair({
+    isLoggedIn: authStore.isLoggedIn,
+    primaryColor: themeStore.activePalette.primaryDark,
+    t,
+  })
+}
+
 async function loadMapData() {
-  if (!authStore.isPaired) return
+  if (!authStore.isPaired) {
+    pins.value = getDemoPins()
+    locations.value = []
+    return
+  }
   const [pRes, lRes] = await Promise.allSettled([listPins(200), listUserLocations()])
   if (pRes.status === 'fulfilled') {
     pins.value = (pRes.value.items || []).map((item) => ({
@@ -217,11 +237,20 @@ function resetNationalView() {
 }
 
 onShow(async () => {
-  const allowed = ensurePageAccess()
-  if (!allowed) return
-  if (!authStore.isPaired) return
+  uni.hideTabBar({ animation: false, fail: () => {} })
+  await remoteConfigStore.fetchPublicConfig()
+  if (!remoteConfigStore.showMap) {
+    uni.switchTab({ url: remoteConfigStore.defaultTabUrl })
+    return
+  }
+  applyNavTitle('nav.map')
+  ensurePageAccess({ allowUnpaired: true })
 
   await loadMapData()
+
+  if (!authStore.isPaired) {
+    return
+  }
 
   const focusId = mapFocusStore.consumeFocusPinId()
   if (focusId) {
@@ -233,6 +262,46 @@ onShow(async () => {
       activePin.value = target
       showPinDetail.value = true
     }
+    return
+  }
+
+  if (!hasAutoFittedCoupleBounds) {
+    const me = myLocation.value
+    const ta = partnerLocation.value
+    const selfValid = me && (me.lat !== 0 || me.lng !== 0) ? me : null
+    const partnerValid = ta && ta.sharing && (ta.lat !== 0 || ta.lng !== 0) ? ta : null
+
+    if (selfValid && partnerValid) {
+      const distMeters = calcDistanceMeters(
+        selfValid.lat,
+        selfValid.lng,
+        partnerValid.lat,
+        partnerValid.lng
+      )
+      if (distMeters < 500) {
+        focusCoordinate(
+          (selfValid.lat + partnerValid.lat) / 2,
+          (selfValid.lng + partnerValid.lng) / 2,
+          15
+        )
+      } else {
+        const ctx = uni.createMapContext('coupleMap', pageInstance?.proxy)
+        ctx.includePoints({
+          points: [
+            { latitude: selfValid.lat, longitude: selfValid.lng },
+            { latitude: partnerValid.lat, longitude: partnerValid.lng },
+          ],
+          padding: [110, 70, 180, 70],
+        })
+      }
+      hasAutoFittedCoupleBounds = true
+    } else if (selfValid || partnerValid) {
+      const single = (selfValid || partnerValid)!
+      hasAutoFittedCoupleBounds = true
+      setTimeout(() => {
+        focusCoordinate(single.lat, single.lng, 13)
+      }, 500)
+    }
   }
 })
 
@@ -241,7 +310,7 @@ async function handleRefresh() {
   refreshing.value = true
   try {
     await loadMapData()
-    uni.showToast({ title: '已刷新', icon: 'none' })
+    uni.showToast({ title: t('common.refreshed'), icon: 'none' })
   } finally {
     refreshing.value = false
   }
@@ -263,8 +332,8 @@ function requestCurrentCoords(): Promise<{ lat: number; lng: number }> {
 
 function promptLocationPermission() {
   uni.showModal({
-    title: '需要位置权限',
-    content: '开启定位权限后，才能上报实时位置并与伴侣计算距离。是否前往设置开启？',
+    title: t('map.permTitle'),
+    content: t('map.permContent'),
     confirmColor: themeStore.activePalette.primaryDark,
     success: (res) => {
       if (res.confirm) {
@@ -275,6 +344,10 @@ function promptLocationPermission() {
 }
 
 async function reportSelfLocation(focusAfter = true) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   if (locating.value) return
   locating.value = true
   try {
@@ -295,7 +368,7 @@ async function reportSelfLocation(focusAfter = true) {
     if (focusAfter) {
       focusCoordinate(coords.lat, coords.lng, 14)
     }
-    uni.showToast({ title: '已更新我的位置', icon: 'success' })
+    uni.showToast({ title: t('map.locUpdated'), icon: 'success' })
   } catch {
     promptLocationPermission()
   } finally {
@@ -304,6 +377,10 @@ async function reportSelfLocation(focusAfter = true) {
 }
 
 async function handleToggleSharing() {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   const nextSharing = !isSharing.value
   try {
     if (nextSharing) {
@@ -316,10 +393,10 @@ async function handleToggleSharing() {
         next[idx] = saved
         locations.value = next
       }
-      uni.showToast({ title: '已暂停位置共享', icon: 'none' })
+      uni.showToast({ title: t('map.sharingOff'), icon: 'none' })
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : '操作失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   }
 }
@@ -327,7 +404,7 @@ async function handleToggleSharing() {
 function focusPartner() {
   const ta = partnerLocation.value
   if (!ta || !ta.sharing || (!ta.lat && !ta.lng)) {
-    uni.showToast({ title: '对方暂未共享位置', icon: 'none' })
+    uni.showToast({ title: t('map.taNotSharing'), icon: 'none' })
     return
   }
   focusCoordinate(ta.lat, ta.lng, 14)
@@ -346,7 +423,19 @@ function onMarkerTap(e: unknown) {
   }
 }
 
+function openPoiSearch() {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
+  showPoiSearch.value = true
+}
+
 function onPoiTap(e: unknown) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   const detail = (e as { detail?: { name?: string; latitude?: number; longitude?: number } })?.detail
   if (!detail?.latitude || !detail?.longitude) return
   editingPin.value = null
@@ -398,6 +487,10 @@ function handlePinSaved(saved: PinRecord) {
 }
 
 function handleEditPin(pin: PinRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   editingPin.value = pin
   pinDraft.value = null
   showPinEditor.value = true
@@ -418,13 +511,14 @@ function handleSelectCityPin(pin: PinRecord) {
 </script>
 
 <template>
-  <view class="map-root" :style="themeStore.themeStyleVars">
-    <view v-if="!authStore.isPaired" class="er-page">
-      <UnpairedGateCard />
-    </view>
-
-    <view v-else class="map-stage">
+  <view
+    class="map-root"
+    :class="{ 'er-liquid-glass': themeStore.liquidGlass.enabled }"
+    :style="themeStore.themeStyleVars"
+  >
+    <view v-if="remoteConfigStore.showMap" class="map-stage">
       <map
+        id="coupleMap"
         class="native-map"
         :latitude="mapLat"
         :longitude="mapLng"
@@ -442,9 +536,9 @@ function handleSelectCityPin(pin: PinRecord) {
           <view class="cat-pills">
             <view
               v-for="tab in [
-                { key: 'all', label: '全部' },
-                { key: 'food', label: '美食' },
-                { key: 'travel', label: '旅行' },
+                { key: 'all', label: t('common.all') },
+                { key: 'food', label: t('map.catFood') },
+                { key: 'travel', label: t('map.catTravel') },
               ]"
               :key="tab.key"
               class="cat-pill"
@@ -457,15 +551,15 @@ function handleSelectCityPin(pin: PinRecord) {
 
           <view class="toolbar-right">
             <view class="city-badge" @click="showCitySheet = true">
-              <text class="city-text">🏙️ {{ litCitiesCount }} 城</text>
+              <text class="city-text">{{ t('map.cityBadge', { n: litCitiesCount }) }}</text>
             </view>
-            <text class="tool-icon" @click="showPoiSearch = true">🔍</text>
+            <text class="tool-icon" @click="openPoiSearch">🔍</text>
             <text class="tool-icon" @click="handleRefresh">{{ refreshing ? '…' : '↻' }}</text>
           </view>
         </view>
 
         <view class="hint-strip">
-          <text class="hint-text">提示：点右上角搜索店名/景点，或点击地图地点插图钉</text>
+          <text class="hint-text">{{ t('map.hint') }}</text>
         </view>
       </view>
 
@@ -478,14 +572,14 @@ function handleSelectCityPin(pin: PinRecord) {
           </view>
           <view class="ctrl-pills">
             <view class="ctrl-pill neutral" @click="resetNationalView">
-              <text class="ctrl-text">🌐 全国</text>
+              <text class="ctrl-text">{{ t('map.national') }}</text>
             </view>
             <view
               class="ctrl-pill"
               :class="{ active: isSharing }"
               @click="handleToggleSharing"
             >
-              <text class="ctrl-text">{{ isSharing ? '共享中' : '已关闭' }}</text>
+              <text class="ctrl-text">{{ isSharing ? t('map.sharing') : t('map.stopped') }}</text>
             </view>
           </view>
         </view>
@@ -498,9 +592,9 @@ function handleSelectCityPin(pin: PinRecord) {
               </text>
             </view>
             <view class="mini-info">
-              <text class="mini-name">{{ authStore.partner?.nickname || 'TA' }}</text>
+              <text class="mini-name">{{ authStore.partner?.nickname || t('common.ta') }}</text>
               <text class="mini-status">
-                {{ partnerLocation?.sharing ? '已定位' : '未定位' }}
+                {{ partnerLocation?.sharing ? t('map.located') : t('map.unlocated') }}
               </text>
             </view>
           </view>
@@ -508,13 +602,13 @@ function handleSelectCityPin(pin: PinRecord) {
           <view class="user-mini-card" @click="reportSelfLocation(true)">
             <view class="mini-avatar self">
               <text class="mini-avatar-char">
-                {{ (authStore.user?.nickname || '我').slice(0, 1) }}
+                {{ (authStore.user?.nickname || t('common.me')).slice(0, 1) }}
               </text>
             </view>
             <view class="mini-info">
-              <text class="mini-name">{{ authStore.user?.nickname || '我' }}</text>
+              <text class="mini-name">{{ authStore.user?.nickname || t('common.me') }}</text>
               <text class="mini-status">
-                {{ locating ? '定位中…' : myLocation?.sharing ? '点击刷新' : '点击定位' }}
+                {{ locating ? t('map.locating') : myLocation?.sharing ? t('map.clickRefresh') : t('map.clickLocate') }}
               </text>
             </view>
           </view>
@@ -550,14 +644,14 @@ function handleSelectCityPin(pin: PinRecord) {
     >
       <view class="city-sheet" :style="themeStore.themeStyleVars">
         <view class="sheet-handle" />
-        <text class="sheet-title">已点亮 {{ litCitiesCount }} 座城市</text>
+        <text class="sheet-title">{{ t('map.litCitiesTitle', { n: litCitiesCount }) }}</text>
         <view v-if="cityPinGroups.length === 0" class="sheet-empty">
-          <text class="sheet-empty-text">还没有记录足迹地点，去地图上打卡第一座城市吧</text>
+          <text class="sheet-empty-text">{{ t('map.litCitiesEmpty') }}</text>
         </view>
         <scroll-view v-else scroll-y class="sheet-scroll">
           <view class="city-groups">
             <view v-for="group in cityPinGroups" :key="group.city" class="city-group">
-              <text class="city-group-title">{{ group.city }}（{{ group.pins.length }} 处）</text>
+              <text class="city-group-title">{{ t('map.cityCount', { city: group.city, n: group.pins.length }) }}</text>
               <view
                 v-for="p in group.pins"
                 :key="p.id"
@@ -574,6 +668,8 @@ function handleSelectCityPin(pin: PinRecord) {
         </scroll-view>
       </view>
     </wd-popup>
+
+    <CustomTabBar active="map" />
   </view>
 </template>
 
@@ -681,7 +777,7 @@ function handleSelectCityPin(pin: PinRecord) {
   position: fixed;
   left: 24rpx;
   right: 24rpx;
-  bottom: 24rpx;
+  bottom: calc(126rpx + env(safe-area-inset-bottom));
   padding: 24rpx 26rpx;
   border-radius: 32rpx;
   background-color: var(--er-surface);

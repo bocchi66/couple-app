@@ -17,6 +17,9 @@ importers:
       '@dcloudio/uni-mp-weixin':
         specifier: 3.0.0-5030920261208003
         version: 3.0.0-5030920261208003(debug@4.4.3(supports-color@5.5.0))(postcss@8.5.35)(rollup@4.70.2)(supports-color@5.5.0)(vue@3.4.21(typescript@5.9.3))
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       lunar-javascript:
         specifier: ^1.7.9
         version: 1.7.9
@@ -1742,6 +1745,9 @@ packages:
 
   fastq@1.20.3:
     resolution: {integrity: sha512-XKv5nnLs6nLF71NgiKJLIZFLkPyIEuOselLG7ujZnGrRfQK8HpvY+WqKhAJUAdLomwVHErVS4LfxFlPq0/FTAw==}
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   file-type@9.0.0:
     resolution: {integrity: sha512-Qe/5NJrgIOlwijpq3B7BEpzPFcgzggOTagZmkXQY4LA6bsXKTUstK7Wp12lEJ/mLKTpvIZxmIuRcLYWT6ov9lw==}
@@ -4838,6 +4844,8 @@ snapshots:
   fastq@1.20.3:
     dependencies:
       reusify: 1.1.0
+
+  fflate@0.8.4: {}
 
   file-type@9.0.0: {}
 

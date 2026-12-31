@@ -11,5 +11,6 @@ data class DiaryCommentEntity(
     val author: String,
     val content: String,
     val imagesJson: String = "[]",
+    val replyToName: String = "",
     val created: String
 )

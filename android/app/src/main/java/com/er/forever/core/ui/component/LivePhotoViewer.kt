@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.compose.AsyncImage
+import com.er.forever.core.i18n.LocalAppStrings
 import com.er.forever.core.util.MotionPhotoUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,6 +127,7 @@ fun LiveAwareAsyncImage(
     contentScale: ContentScale = ContentScale.Crop
 ) {
     val context = LocalContext.current
+    val s = LocalAppStrings.current
     val coverUrl = remember(imageUrl) { MotionPhotoUtils.stripLiveFragment(imageUrl) }
     val explicitLiveUrl = remember(imageUrl) { MotionPhotoUtils.extractLiveVideoUrl(imageUrl) }
 
@@ -227,6 +229,7 @@ fun LivePhotoFullscreenView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val s = LocalAppStrings.current
     val coverUrl = remember(imageUrl) { MotionPhotoUtils.stripLiveFragment(imageUrl) }
     val explicitLiveUrl = remember(imageUrl) { MotionPhotoUtils.extractLiveVideoUrl(imageUrl) }
 
@@ -417,7 +420,7 @@ fun LivePhotoFullscreenView(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (isPlaying) "实况播放中" else "LIVE · 再次播放",
+                        text = if (isPlaying) s.livePlaying else s.liveReplay,
                         color = if (isPlaying) MaterialTheme.colorScheme.onPrimary else Color.White,
                         style = MaterialTheme.typography.labelMedium
                     )

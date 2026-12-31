@@ -1,5 +1,6 @@
 package com.er.forever.core.network.dto
 
+import android.net.Uri
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -20,5 +21,8 @@ data class BackupPreviewSummary(
     val rawJson: String,
     val exportedAt: String,
     val moduleCounts: List<Pair<String, Int>>,
-    val totalRecords: Int
+    val totalRecords: Int,
+    val isZip: Boolean = false,
+    val sourceUri: Uri? = null,
+    val mediaCount: Int = 0
 )

@@ -21,6 +21,7 @@ lunar = "1.7.8"
 glance = "1.2.0"
 amap3dmap = "9.8.3"
 amapSearch = "9.7.1"
+backdrop = "1.0.6"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -62,6 +63,7 @@ androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidge
 androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
 amap-map3d = { group = "com.amap.api", name = "3dmap", version.ref = "amap3dmap" }
 amap-search = { group = "com.amap.api", name = "search", version.ref = "amapSearch" }
+kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

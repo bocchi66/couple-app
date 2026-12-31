@@ -2,16 +2,22 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { listDiaries, listPins, normalizeStringArray } from '@/api/diary'
+import AppBackgroundLayer from '@/components/AppBackgroundLayer.vue'
 import LivePhotoModal, { type LivePhotoSlideItem } from '@/components/LivePhotoModal.vue'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
 import { useMapFocusStore } from '@/stores/mapFocus'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import { useThemeStore } from '@/stores/theme'
 import { ensurePageAccess } from '@/utils/guard'
+import { formatUtcToLocalDate } from '@/utils/date'
 import { isLivePhotoUrl, stripLiveFragment } from '@/utils/livePhoto'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const mapFocusStore = useMapFocusStore()
+const remoteConfigStore = useRemoteConfigStore()
+const { t, applyNavTitle } = useI18n()
 
 type SourceFilter = 'all' | 'diary' | 'pin'
 
@@ -32,13 +38,16 @@ async function loadPhotos() {
   if (!authStore.isPaired) return
   loading.value = true
   try {
-    const [dRes, pRes] = await Promise.allSettled([listDiaries(1, 200), listPins(200)])
+    const [dRes, pRes] = await Promise.allSettled([
+      remoteConfigStore.showDiary ? listDiaries(1, 200) : Promise.resolve({ items: [] }),
+      remoteConfigStore.showMap ? listPins(200) : Promise.resolve({ items: [] }),
+    ])
     const collected: PhotoItem[] = []
 
-    if (dRes.status === 'fulfilled') {
+    if (remoteConfigStore.showDiary && dRes.status === 'fulfilled') {
       for (const d of dRes.value.items || []) {
         const imgs = normalizeStringArray(d.images)
-        const dateStr = (d.diary_date || d.created || '').slice(0, 10)
+        const dateStr = d.diary_date || formatUtcToLocalDate(d.created)
         const meta = [d.mood, d.weather].filter(Boolean).join(' · ')
         for (const url of imgs) {
           collected.push({
@@ -46,17 +55,17 @@ async function loadPhotos() {
             source: 'diary',
             sourceId: d.id,
             date: dateStr,
-            title: meta || '双人日记',
+            title: meta || t('album.defaultDiaryTitle'),
             snippet: d.content || '',
           })
         }
       }
     }
 
-    if (pRes.status === 'fulfilled') {
+    if (remoteConfigStore.showMap && pRes.status === 'fulfilled') {
       for (const p of pRes.value.items || []) {
         const imgs = normalizeStringArray(p.images)
-        const dateStr = (p.visited_at || p.created || '').slice(0, 10)
+        const dateStr = p.visited_at || formatUtcToLocalDate(p.created)
         for (const url of imgs) {
           collected.push({
             url,
@@ -91,7 +100,7 @@ const groupedPhotos = computed<PhotoGroup[]>(() => {
   const map = new Map<string, Array<{ item: PhotoItem; globalIndex: number }>>()
   filteredPhotos.value.forEach((item, idx) => {
     const m = /^(\d{4})-(\d{2})/.exec(item.date)
-    const label = m ? `${m[1]}年${Number(m[2])}月` : '更早'
+    const label = m ? `${m[1]}-${m[2]}` : t('album.earlier')
     const list = map.get(label) || []
     list.push({ item, globalIndex: idx })
     map.set(label, list)
@@ -102,8 +111,18 @@ const groupedPhotos = computed<PhotoGroup[]>(() => {
   }))
 })
 
-onShow(() => {
-  const allowed = ensurePageAccess()
+onShow(async () => {
+  await remoteConfigStore.fetchPublicConfig()
+  if (!remoteConfigStore.showAlbum) {
+    uni.navigateBack({
+      fail: () => {
+        uni.switchTab({ url: remoteConfigStore.defaultTabUrl })
+      },
+    })
+    return
+  }
+  applyNavTitle('nav.album')
+  const allowed = ensurePageAccess({ requireAuth: true })
   if (!allowed) return
   loadPhotos()
 })
@@ -115,22 +134,27 @@ function previewPhoto(globalIndex: number) {
 
 function handleJumpToSource(item: LivePhotoSlideItem) {
   if (!item.sourceId) return
-  if (item.source === 'pin') {
+  if (item.source === 'pin' && remoteConfigStore.showMap) {
     mapFocusStore.focusPin(item.sourceId)
-  } else if (item.source === 'diary') {
+  } else if (item.source === 'diary' && remoteConfigStore.showDiary) {
     mapFocusStore.focusDiary(item.sourceId)
   }
 }
 </script>
 
 <template>
-  <view class="er-page album-page" :style="themeStore.themeStyleVars">
-    <view class="filter-row">
+  <view
+    class="er-page album-page"
+    :class="{ 'er-liquid-glass': themeStore.liquidGlass.enabled }"
+    :style="themeStore.themeStyleVars"
+  >
+    <AppBackgroundLayer />
+    <view v-if="remoteConfigStore.showDiary && remoteConfigStore.showMap" class="filter-row">
       <view
         v-for="tab in [
-          { key: 'all', label: '全部' },
-          { key: 'diary', label: '日记' },
-          { key: 'pin', label: '足迹' },
+          { key: 'all', label: t('common.all') },
+          { key: 'diary', label: t('album.tabDiary') },
+          { key: 'pin', label: t('album.tabPin') },
         ]"
         :key="tab.key"
         class="filter-pill"
@@ -142,16 +166,16 @@ function handleJumpToSource(item: LivePhotoSlideItem) {
     </view>
 
     <view v-if="loading && allPhotos.length === 0" class="er-card empty-card">
-      <text class="empty-text">正在加载照片墙...</text>
+      <text class="empty-text">{{ t('album.loading') }}</text>
     </view>
 
     <view v-else-if="groupedPhotos.length === 0" class="er-card empty-card">
-      <text class="empty-text">还没有上传照片，写日记或打卡足迹时添加的照片会汇集在这里</text>
+      <text class="empty-text">{{ t('album.empty') }}</text>
     </view>
 
     <view v-else class="groups-col">
       <view v-for="group in groupedPhotos" :key="group.label" class="group-block">
-        <text class="group-title">{{ group.label }} ({{ group.items.length }} 张)</text>
+        <text class="group-title">{{ t('album.count', { label: group.label, n: group.items.length }) }}</text>
         <view class="photo-grid">
           <view
             v-for="entry in group.items"

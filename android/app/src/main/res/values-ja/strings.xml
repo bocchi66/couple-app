@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">ふたり</string>
+    <string name="widget_description">一緒にいる日数と次の記念日までのカウントダウンを表示</string>
+</resources>

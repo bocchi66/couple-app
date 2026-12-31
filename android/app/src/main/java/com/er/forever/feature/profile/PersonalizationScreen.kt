@@ -1,8 +1,14 @@
 package com.er.forever.feature.profile
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,8 +45,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -59,14 +67,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.er.forever.R
 import com.er.forever.core.model.CustomMoodItem
 import com.er.forever.core.model.HomeModuleKey
 import com.er.forever.core.model.PersonalizationDefaults
 import com.er.forever.core.ui.component.EmojiPickerField
+import com.er.forever.core.ui.theme.AppBackgroundLayer
+import com.er.forever.core.ui.theme.AppBackgroundStyle
+import com.er.forever.core.ui.theme.AppBackgroundType
 import com.er.forever.core.ui.theme.ErThemeMode
 import com.er.forever.core.ui.theme.ErThemePalette
+import com.er.forever.core.ui.theme.LiquidGlassStyle
+import com.er.forever.core.ui.theme.LocalLiquidGlassBottomPadding
+import com.er.forever.core.ui.theme.erCardContainerColor
+import com.er.forever.core.ui.theme.erCardModifier
+import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -75,6 +97,9 @@ fun PersonalizationScreen(
     onBack: () -> Unit,
     onSelectPalette: (ErThemePalette) -> Unit,
     onSelectThemeMode: (ErThemeMode) -> Unit,
+    onUpdateLiquidGlassStyle: (LiquidGlassStyle) -> Unit,
+    onUpdateAppBackground: (AppBackgroundStyle) -> Unit,
+    onPickAppBackgroundImage: (Uri) -> Unit,
     onOpenCardStyle: () -> Unit,
     onOpenHomeTitle: () -> Unit,
     onToggleModule: (String) -> Unit,
@@ -87,22 +112,37 @@ fun PersonalizationScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showMoodEditor by remember { mutableStateOf(false) }
     var showDiaryTagsEditor by remember { mutableStateOf(false) }
+    val pickAppBgLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickAppBackgroundImage(uri)
+        }
+    }
 
     LaunchedEffect(state.message, state.errorMessage) {
         val text = state.errorMessage ?: state.message
         if (!text.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(text)
-            onClearMessage()
+            try {
+                snackbarHostState.showSnackbar(text)
+            } finally {
+                onClearMessage()
+            }
         }
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        containerColor = Color.Transparent,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = LocalLiquidGlassBottomPadding.current)
+            )
+        },
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
-                title = { Text("个性化装扮") },
+                title = { Text("个性化设置") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -112,7 +152,7 @@ fun PersonalizationScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = Color.Transparent
                 ),
                 windowInsets = WindowInsets(0)
             )
@@ -134,9 +174,9 @@ fun PersonalizationScreen(
             )
 
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = erCardModifier(Modifier.fillMaxWidth()),
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -238,6 +278,145 @@ fun PersonalizationScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "液态玻璃质感",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Switch(
+                            checked = state.liquidGlassStyle.enabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateLiquidGlassStyle(state.liquidGlassStyle.copy(enabled = enabled))
+                            }
+                        )
+                    }
+
+                    if (state.liquidGlassStyle.enabled) {
+                        val glass = state.liquidGlassStyle
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "液态玻璃效果调节",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                TextButton(
+                                    onClick = {
+                                        onUpdateLiquidGlassStyle(LiquidGlassStyle(enabled = true))
+                                    }
+                                ) {
+                                    Text("恢复默认")
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "模糊程度",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${glass.blurDp.roundToInt()} dp",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = glass.blurDp.coerceIn(0f, 36f),
+                                    onValueChange = { onUpdateLiquidGlassStyle(glass.copy(blurDp = it)) },
+                                    valueRange = 0f..36f
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "折射强度",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${(glass.refraction * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = glass.refraction.coerceIn(0f, 1f),
+                                    onValueChange = { onUpdateLiquidGlassStyle(glass.copy(refraction = it)) },
+                                    valueRange = 0f..1f
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "玻璃不透明度",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${(glass.surfaceOpacity * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = glass.surfaceOpacity.coerceIn(0.12f, 0.80f),
+                                    onValueChange = { onUpdateLiquidGlassStyle(glass.copy(surfaceOpacity = it)) },
+                                    valueRange = 0.12f..0.80f
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "边缘色散",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Switch(
+                                    checked = glass.chromaticAberration,
+                                    onCheckedChange = {
+                                        onUpdateLiquidGlassStyle(glass.copy(chromaticAberration = it))
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onOpenCardStyle)
                             .padding(vertical = 6.dp),
@@ -245,7 +424,7 @@ fun PersonalizationScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "首页天数卡片背景",
+                                text = "自定义首页天数卡片",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -293,6 +472,205 @@ fun PersonalizationScreen(
                 }
             }
 
+            Card(
+                modifier = erCardModifier(Modifier.fillMaxWidth()),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
+            ) {
+                val appBg = state.appBackgroundStyle
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "APP 全局背景",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "仅保存在本地，不上传云端",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AppBackgroundType.entries.forEach { bgType ->
+                            val selected = appBg.type == bgType
+                            val customFile = appBg.customImagePath.takeIf { it.isNotBlank() }?.let(::File)
+                            val hasCustomFile = customFile != null && customFile.exists()
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .width(72.dp)
+                                    .clickable {
+                                        if (bgType == AppBackgroundType.CUSTOM_IMAGE && !hasCustomFile) {
+                                            pickAppBgLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        } else {
+                                            onUpdateAppBackground(appBg.copy(type = bgType))
+                                        }
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 72.dp, height = 104.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            },
+                                            shape = RoundedCornerShape(14.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when (bgType) {
+                                        AppBackgroundType.NONE -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(MaterialTheme.colorScheme.background)
+                                            )
+                                        }
+
+                                        AppBackgroundType.GRID_PAPER,
+                                        AppBackgroundType.DOT_PAPER -> {
+                                            AppBackgroundLayer(
+                                                style = AppBackgroundStyle(type = bgType, scrimAlpha = 0.2f),
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+
+                                        AppBackgroundType.PRESET_1,
+                                        AppBackgroundType.PRESET_2,
+                                        AppBackgroundType.PRESET_3 -> {
+                                            val resId = when (bgType) {
+                                                AppBackgroundType.PRESET_1 -> R.drawable.app_bg_preset_1
+                                                AppBackgroundType.PRESET_2 -> R.drawable.app_bg_preset_2
+                                                else -> R.drawable.app_bg_preset_3
+                                            }
+                                            Image(
+                                                painter = painterResource(id = resId),
+                                                contentDescription = bgType.displayName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+
+                                        AppBackgroundType.CUSTOM_IMAGE -> {
+                                            if (hasCustomFile) {
+                                                AsyncImage(
+                                                    model = customFile,
+                                                    contentDescription = bgType.displayName,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Add,
+                                                        contentDescription = "选择图片",
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = bgType.displayName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    if (appBg.type == AppBackgroundType.CUSTOM_IMAGE) {
+                        OutlinedButton(
+                            onClick = {
+                                pickAppBgLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("更换相册图片")
+                        }
+                    }
+
+                    if (appBg.type != AppBackgroundType.NONE) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "背景柔和度",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${(appBg.scrimAlpha * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = appBg.scrimAlpha.coerceIn(0f, 1f),
+                                onValueChange = { nextAlpha ->
+                                    onUpdateAppBackground(appBg.copy(scrimAlpha = nextAlpha))
+                                },
+                                valueRange = 0f..1f
+                            )
+                        }
+                    }
+                }
+            }
+
             // 2. 首页布局（仅本机生效）
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -310,9 +688,9 @@ fun PersonalizationScreen(
             }
 
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = erCardModifier(Modifier.fillMaxWidth()),
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
@@ -403,9 +781,9 @@ fun PersonalizationScreen(
             )
 
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = erCardModifier(Modifier.fillMaxWidth()),
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
             ) {
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                     Row(
@@ -470,7 +848,7 @@ fun PersonalizationScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp + LocalLiquidGlassBottomPadding.current))
         }
     }
 

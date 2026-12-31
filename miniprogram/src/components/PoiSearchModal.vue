@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { searchPoi } from '@/api/auth'
+import { useI18n } from '@/composables/useI18n'
 import { useThemeStore } from '@/stores/theme'
 import type { PoiItem } from '@/types/api'
 
@@ -15,6 +16,7 @@ const emit = defineEmits<{
 }>()
 
 const themeStore = useThemeStore()
+const { t } = useI18n()
 
 const popupVisible = computed({
   get: () => props.modelValue,
@@ -29,7 +31,7 @@ const searched = ref(false)
 async function handleSearch() {
   const kw = keywords.value.trim()
   if (!kw) {
-    uni.showToast({ title: '请输入店名或景点关键词', icon: 'none' })
+    uni.showToast({ title: t('poi.needKw'), icon: 'none' })
     return
   }
   if (loading.value) return
@@ -39,7 +41,7 @@ async function handleSearch() {
     const res = await searchPoi({ keywords: kw, page: 1, page_size: 15 })
     results.value = res.items || []
   } catch (err) {
-    const message = err instanceof Error ? err.message : '搜索失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     loading.value = false
@@ -66,8 +68,8 @@ function handleUseCurrent() {
     <view class="modal-wrap" :style="themeStore.themeStyleVars">
       <view class="handle-bar" />
       <view class="head-row">
-        <text class="modal-title">搜索地点插图钉</text>
-        <text class="current-link" @click="handleUseCurrent">用当前定位打点</text>
+        <text class="modal-title">{{ t('poi.title') }}</text>
+        <text class="current-link" @click="handleUseCurrent">{{ t('poi.useCurrent') }}</text>
       </view>
 
       <view class="search-row">
@@ -76,18 +78,18 @@ function handleUseCurrent() {
           class="search-input"
           type="text"
           confirm-type="search"
-          placeholder="搜索店名、景点、城市..."
+          :placeholder="t('poi.placeholder')"
           @confirm="handleSearch"
         />
         <wd-button size="small" type="primary" :loading="loading" @click="handleSearch">
-          搜索
+          {{ t('poi.searchBtn') }}
         </wd-button>
       </view>
 
       <scroll-view scroll-y class="result-list">
         <view v-if="results.length === 0" class="empty-box">
           <text class="empty-text">
-            {{ searched ? '没有找到相关地点，换个关键词试试' : '输入关键词后点击搜索，选择地点即可预填足迹' }}
+            {{ searched ? t('poi.noResult') : t('poi.empty') }}
           </text>
         </view>
 

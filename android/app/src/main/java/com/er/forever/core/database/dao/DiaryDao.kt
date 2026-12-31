@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface DiaryDao {
 
-    @Query("SELECT * FROM diaries ORDER BY diaryDate DESC, created DESC")
+    @Query("SELECT * FROM diaries ORDER BY pinned DESC, diaryDate DESC, created DESC")
     fun observeDiaries(): Flow<List<DiaryEntity>>
 
     @Query("SELECT * FROM diary_comments ORDER BY created ASC")

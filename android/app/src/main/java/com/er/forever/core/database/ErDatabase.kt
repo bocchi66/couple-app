@@ -2,12 +2,14 @@ package com.er.forever.core.database
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import com.er.forever.core.database.dao.BucketDao
 import com.er.forever.core.database.dao.CoupleDao
 import com.er.forever.core.database.dao.DiaryDao
 import com.er.forever.core.database.dao.HomeDao
 import com.er.forever.core.database.dao.HouseDao
 import com.er.forever.core.database.dao.PinDao
 import com.er.forever.core.database.entity.AnniversaryEntity
+import com.er.forever.core.database.entity.BucketItemEntity
 import com.er.forever.core.database.entity.ChoreLogEntity
 import com.er.forever.core.database.entity.ChoreTemplateEntity
 import com.er.forever.core.database.entity.CoupleEntity
@@ -37,9 +39,10 @@ import com.er.forever.core.database.entity.UserEntity
         PointsLedgerEntity::class,
         RewardEntity::class,
         CouponEntity::class,
-        PinEntity::class
+        PinEntity::class,
+        BucketItemEntity::class
     ],
-    version = 11,
+    version = 22,
     exportSchema = false
 )
 abstract class ErDatabase : RoomDatabase() {
@@ -48,4 +51,5 @@ abstract class ErDatabase : RoomDatabase() {
     abstract fun diaryDao(): DiaryDao
     abstract fun houseDao(): HouseDao
     abstract fun pinDao(): PinDao
+    abstract fun bucketDao(): BucketDao
 }

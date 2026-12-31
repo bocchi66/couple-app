@@ -70,6 +70,8 @@ routerAdd("POST", "/api/backup/export", (e) => {
             date: r.getString("date"),
             is_lunar: r.getBool("is_lunar"),
             yearly: r.getBool("yearly"),
+            count_mode: r.getString("count_mode") || "countdown",
+            is_milestone: r.getBool("is_milestone"),
             pinned: r.getBool("pinned"),
             sort_order: r.getInt("sort_order"),
         }));
@@ -117,6 +119,9 @@ routerAdd("POST", "/api/backup/export", (e) => {
                 visibility: r.getString("visibility") || "couple",
                 diary_date: r.getString("diary_date"),
                 pin: r.getString("pin") || "",
+                pinned: r.getBool("pinned"),
+                voice_url: r.getString("voice_url") || "",
+                voice_duration: r.getInt("voice_duration") || 0,
             };
         });
 
@@ -137,6 +142,8 @@ routerAdd("POST", "/api/backup/export", (e) => {
                 diary: did,
                 author_role: toRole(c.getString("author")),
                 content: c.getString("content"),
+                images: parseJsonArray(c.get("images")),
+                reply_to_name: c.getString("reply_to_name") || "",
             });
         }
 
@@ -159,6 +166,30 @@ routerAdd("POST", "/api/backup/export", (e) => {
                 emoji: rx.getString("emoji"),
             });
         }
+
+        try {
+            const buckets = $app.findRecordsByFilter(
+                "bucket_items",
+                "couple = {:cid}",
+                "-id",
+                1000,
+                0,
+                { cid: coupleId }
+            );
+            data.bucket_items = buckets.map((b) => ({
+                id: b.id,
+                title: b.getString("title"),
+                description: b.getString("description"),
+                category: b.getString("category") || "romance",
+                icon: b.getString("icon") || "💕",
+                done: b.getBool("done"),
+                done_at: b.getString("done_at"),
+                done_note: b.getString("done_note"),
+                done_by_role: toRole(b.getString("done_by")),
+                created_by_role: toRole(b.getString("created_by")),
+                images: parseJsonArray(b.get("images")),
+            }));
+        } catch (_) {}
     }
 
     // 4. 地图足迹
@@ -220,6 +251,7 @@ routerAdd("POST", "/api/backup/export", (e) => {
             title: r.getString("title"),
             assignee_role: toRole(r.getString("assignee")),
             due: r.getString("due"),
+            end_time: r.getString("end_time") || "",
             done: r.getBool("done"),
             done_by_role: toRole(r.getString("done_by")),
             chore_template: r.getString("chore_template"),
@@ -396,6 +428,8 @@ routerAdd("POST", "/api/backup/import", (e) => {
                     rec.set("date", String(item.date || "").slice(0, 20));
                     rec.set("is_lunar", Boolean(item.is_lunar));
                     rec.set("yearly", Boolean(item.yearly));
+                    rec.set("count_mode", String(item.count_mode || "countdown").slice(0, 20));
+                    rec.set("is_milestone", Boolean(item.is_milestone));
                     rec.set("pinned", Boolean(item.pinned));
                     rec.set("sort_order", Number(item.sort_order || 0));
                     txApp.save(rec);
@@ -488,6 +522,11 @@ routerAdd("POST", "/api/backup/import", (e) => {
                     rec.set("diary_date", String(item.diary_date || ""));
                     const mappedPin = item.pin ? (idMaps.pins[item.pin] || (existsInCouple(txApp, "pins", item.pin) ? item.pin : "")) : "";
                     rec.set("pin", mappedPin);
+                    rec.set("pinned", Boolean(item.pinned));
+                    if (item.voice_url) {
+                        rec.set("voice_url", String(item.voice_url));
+                        rec.set("voice_duration", Number(item.voice_duration) || 0);
+                    }
                     txApp.save(rec);
                     if (item.id) idMaps.diaries[item.id] = rec.id;
                     totalImported++;
@@ -512,6 +551,12 @@ routerAdd("POST", "/api/backup/import", (e) => {
                     rec.set("diary", parentDiary);
                     rec.set("author", fromRole(item.author_role) || auth.id);
                     rec.set("content", String(item.content || ""));
+                    if (item.reply_to_name) {
+                        rec.set("reply_to_name", String(item.reply_to_name));
+                    }
+                    if (Array.isArray(item.images)) {
+                        rec.set("images", item.images);
+                    }
                     txApp.save(rec);
                     totalImported++;
                 }
@@ -535,6 +580,31 @@ routerAdd("POST", "/api/backup/import", (e) => {
                     rec.set("diary", parentDiary);
                     rec.set("user", fromRole(item.user_role) || auth.id);
                     rec.set("emoji", String(item.emoji || "💗"));
+                    txApp.save(rec);
+                    totalImported++;
+                }
+            }
+
+            // 7.1 恋爱清单
+            if (Array.isArray(d.bucket_items)) {
+                const col = txApp.findCollectionByNameOrId("bucket_items");
+                for (const item of d.bucket_items) {
+                    if (existsInCouple(txApp, "bucket_items", item.id)) {
+                        totalSkipped++;
+                        continue;
+                    }
+                    const rec = new Record(col);
+                    rec.set("couple", coupleId);
+                    rec.set("title", String(item.title || ""));
+                    rec.set("description", String(item.description || ""));
+                    rec.set("category", String(item.category || "romance"));
+                    rec.set("icon", String(item.icon || "💕"));
+                    rec.set("done", Boolean(item.done));
+                    rec.set("done_at", String(item.done_at || ""));
+                    rec.set("done_note", String(item.done_note || ""));
+                    rec.set("done_by", fromRole(item.done_by_role));
+                    rec.set("created_by", fromRole(item.created_by_role) || auth.id);
+                    rec.set("images", Array.isArray(item.images) ? item.images : []);
                     txApp.save(rec);
                     totalImported++;
                 }
@@ -572,6 +642,7 @@ routerAdd("POST", "/api/backup/import", (e) => {
                     rec.set("title", String(item.title || ""));
                     rec.set("assignee", fromRole(item.assignee_role));
                     rec.set("due", String(item.due || ""));
+                    rec.set("end_time", String(item.end_time || ""));
                     rec.set("done", Boolean(item.done));
                     rec.set("done_by", fromRole(item.done_by_role));
                     const tplId = item.chore_template ? (idMaps.chore_templates[item.chore_template] || (existsInCouple(txApp, "chore_templates", item.chore_template) ? item.chore_template : "")) : "";

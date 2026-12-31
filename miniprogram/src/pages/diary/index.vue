@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { msgSecCheck } from '@/api/auth'
 import {
@@ -14,12 +14,17 @@ import {
   listPins,
   normalizeStringArray,
 } from '@/api/diary'
-import { uploadImage } from '@/api/upload'
+import { chooseLocalImages, uploadImage } from '@/api/upload'
+import AppBackgroundLayer from '@/components/AppBackgroundLayer.vue'
+import CustomTabBar from '@/components/CustomTabBar.vue'
+import DiaryTodoSection from '@/components/DiaryTodoSection.vue'
 import EmojiPickerModal from '@/components/EmojiPickerModal.vue'
 import LivePhotoModal, { type LivePhotoSlideItem } from '@/components/LivePhotoModal.vue'
-import UnpairedGateCard from '@/components/UnpairedGateCard.vue'
+import PreviewBanner from '@/components/PreviewBanner.vue'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
 import { useMapFocusStore } from '@/stores/mapFocus'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import { useThemeStore } from '@/stores/theme'
 import type {
   DiaryCommentRecord,
@@ -28,12 +33,24 @@ import type {
   PinRecord,
 } from '@/types/api'
 import { resolveAvatarUrl } from '@/utils/avatar'
+import { formatUtcToLocalDate, formatUtcToLocalTime } from '@/utils/date'
 import { ensurePageAccess } from '@/utils/guard'
+import {
+  DEMO_PARTNER_ID,
+  DEMO_SELF_ID,
+  getDemoDiaries,
+  getDemoDiaryComments,
+  getDemoDiaryReactions,
+  getDemoPins,
+  promptLoginOrPair,
+} from '@/utils/guestDemo'
 import { isLivePhotoUrl, stripLiveFragment } from '@/utils/livePhoto'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const mapFocusStore = useMapFocusStore()
+const remoteConfigStore = useRemoteConfigStore()
+const { t, applyNavTitle } = useI18n()
 
 const diaries = ref<DiaryRecord[]>([])
 const comments = ref<DiaryCommentRecord[]>([])
@@ -50,10 +67,28 @@ const reactionTargetDiaryId = ref('')
 
 const showCommentModal = ref(false)
 const commentTargetDiaryId = ref('')
+const commentReplyToName = ref('')
 const commentInput = ref('')
 const commentImages = ref<string[]>([])
 const uploadingCommentImg = ref(false)
 const submittingComment = ref(false)
+
+const activeMainTab = ref<'diary' | 'todo'>(remoteConfigStore.showDiary ? 'diary' : 'todo')
+const todoSectionRef = ref<InstanceType<typeof DiaryTodoSection> | null>(null)
+let hasScrolledInitialLatest = false
+
+watch(
+  () => remoteConfigStore.showDiary,
+  (allowed) => {
+    if (!allowed) {
+      activeMainTab.value = 'todo'
+      uni.setNavigationBarTitle({ title: t('house.tabTodo') })
+      nextTick(() => {
+        todoSectionRef.value?.loadData()
+      })
+    }
+  }
+)
 
 const showLiveModal = ref(false)
 const liveModalItems = ref<LivePhotoSlideItem[]>([])
@@ -71,18 +106,34 @@ const pinMap = computed(() => {
 
 const filteredDiaries = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  return diaries.value.filter((d) => {
-    if (filterMode.value === 'couple' && d.visibility !== 'couple') return false
-    if (filterMode.value === 'private' && d.visibility !== 'private') return false
-    if (!kw) return true
-    const pinName = d.pin ? pinMap.value.get(d.pin)?.name || '' : ''
-    const haystack = `${d.content} ${d.mood} ${d.weather} ${d.diary_date} ${pinName}`.toLowerCase()
-    return haystack.includes(kw)
-  })
+  return diaries.value
+    .filter((d) => {
+      if (filterMode.value === 'couple' && d.visibility !== 'couple') return false
+      if (filterMode.value === 'private' && d.visibility !== 'private') return false
+      if (!kw) return true
+      const pinName = d.pin ? pinMap.value.get(d.pin)?.name || '' : ''
+      const haystack = `${d.content} ${d.mood} ${d.weather} ${d.diary_date} ${pinName}`.toLowerCase()
+      return haystack.includes(kw)
+    })
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
 })
 
+function promptPreviewAction() {
+  promptLoginOrPair({
+    isLoggedIn: authStore.isLoggedIn,
+    primaryColor: themeStore.activePalette.primaryDark,
+    t,
+  })
+}
+
 async function loadAllDiaryData() {
-  if (!authStore.isPaired) return
+  if (!authStore.isPaired) {
+    diaries.value = getDemoDiaries()
+    comments.value = getDemoDiaryComments()
+    reactions.value = getDemoDiaryReactions()
+    pins.value = getDemoPins()
+    return
+  }
   const [dRes, cRes, rRes, pRes] = await Promise.allSettled([
     listDiaries(1, 100),
     listDiaryComments(300),
@@ -112,35 +163,100 @@ async function loadAllDiaryData() {
   }
 }
 
-onShow(async () => {
-  const allowed = ensurePageAccess()
-  if (!allowed) return
-  if (authStore.isPaired) {
-    const focusId = mapFocusStore.consumeFocusDiaryId()
-    if (focusId) {
-      filterMode.value = 'all'
-      keyword.value = ''
+async function scrollToLatestDiary() {
+  const list = filteredDiaries.value
+  if (list.length === 0) return
+  let latest = list[0]
+  let bestKey = `${latest.diary_date || ''} ${latest.created || ''}`
+  for (let i = 1; i < list.length; i++) {
+    const item = list[i]
+    const k = `${item.diary_date || ''} ${item.created || ''}`
+    if (k > bestKey) {
+      bestKey = k
+      latest = item
     }
-    await loadAllDiaryData()
-    if (focusId) {
-      focusedDiaryId.value = focusId
-      await nextTick()
-      uni.pageScrollTo({
-        selector: `#diary-${focusId}`,
-        duration: 300,
-      })
-      setTimeout(() => {
-        if (focusedDiaryId.value === focusId) {
-          focusedDiaryId.value = ''
-        }
-      }, 3000)
+  }
+  await nextTick()
+  setTimeout(() => {
+    uni.pageScrollTo({
+      selector: `#diary-${latest.id}`,
+      duration: 280,
+    })
+  }, 80)
+}
+
+function switchMainTab(tab: 'diary' | 'todo') {
+  if (!remoteConfigStore.showDiary && tab === 'diary') return
+  if (activeMainTab.value === tab) return
+  activeMainTab.value = tab
+  if (tab === 'todo') {
+    nextTick(() => {
+      todoSectionRef.value?.loadData()
+    })
+  }
+}
+
+onShow(async () => {
+  uni.hideTabBar({ animation: false, fail: () => {} })
+  ensurePageAccess({ allowUnpaired: true })
+
+  await remoteConfigStore.fetchPublicConfig()
+  if (remoteConfigStore.showDiary) {
+    applyNavTitle('nav.diary')
+  } else {
+    uni.setNavigationBarTitle({ title: t('house.tabTodo') })
+  }
+
+  const pendingTab = mapFocusStore.consumePendingDiaryTab()
+  if (!remoteConfigStore.showDiary) {
+    activeMainTab.value = 'todo'
+  } else if (pendingTab === 'todo') {
+    activeMainTab.value = 'todo'
+  } else if (pendingTab === 'diary') {
+    activeMainTab.value = 'diary'
+  }
+
+  const focusId = !remoteConfigStore.isDiaryContentBlocked && authStore.isPaired ? mapFocusStore.consumeFocusDiaryId() : ''
+  if (focusId) {
+    activeMainTab.value = 'diary'
+    filterMode.value = 'all'
+    keyword.value = ''
+  }
+
+  await Promise.allSettled([
+    !remoteConfigStore.isDiaryContentBlocked ? loadAllDiaryData() : Promise.resolve(),
+    todoSectionRef.value ? todoSectionRef.value.loadData() : Promise.resolve(),
+  ])
+
+  if (!authStore.isPaired || remoteConfigStore.isDiaryContentBlocked) return
+
+  if (focusId) {
+    hasScrolledInitialLatest = true
+    focusedDiaryId.value = focusId
+    await nextTick()
+    uni.pageScrollTo({
+      selector: `#diary-${focusId}`,
+      duration: 300,
+    })
+    setTimeout(() => {
+      if (focusedDiaryId.value === focusId) {
+        focusedDiaryId.value = ''
+      }
+    }, 3000)
+  } else if (activeMainTab.value === 'diary') {
+    const shouldJump = mapFocusStore.consumeScrollToLatestDiary() || !hasScrolledInitialLatest
+    if (shouldJump && filteredDiaries.value.length > 0) {
+      hasScrolledInitialLatest = true
+      await scrollToLatestDiary()
     }
   }
 })
 
 onPullDownRefresh(async () => {
   try {
-    await authStore.syncCoupleStatus({ force: true, redirectOnUnbound: true })
+    if (authStore.isPaired) {
+      await authStore.syncCoupleStatus({ force: true, redirectOnUnbound: true })
+    }
     await loadAllDiaryData()
   } finally {
     uni.stopPullDownRefresh()
@@ -151,17 +267,23 @@ async function handleRefresh() {
   if (refreshing.value) return
   refreshing.value = true
   try {
-    await loadAllDiaryData()
-    uni.showToast({ title: '已刷新', icon: 'none' })
+    if (activeMainTab.value === 'todo') {
+      await todoSectionRef.value?.loadData()
+    } else {
+      await loadAllDiaryData()
+    }
+    uni.showToast({ title: t('common.refreshed'), icon: 'none' })
   } finally {
     refreshing.value = false
   }
 }
 
 function getAuthorName(userId: string): string {
-  if (userId === authStore.user?.id) return authStore.user?.nickname || '我'
-  if (userId === authStore.partner?.id) return authStore.partner?.nickname || 'TA'
-  return 'TA'
+  if (userId === DEMO_SELF_ID) return t('common.me')
+  if (userId === DEMO_PARTNER_ID) return t('common.ta')
+  if (userId === authStore.user?.id) return authStore.user?.nickname || t('common.me')
+  if (userId === authStore.partner?.id) return authStore.partner?.nickname || t('common.ta')
+  return t('common.ta')
 }
 
 function getAuthorAvatarUrl(userId: string): string {
@@ -171,17 +293,11 @@ function getAuthorAvatarUrl(userId: string): string {
 }
 
 function formatCreatedHHmm(raw?: string): string {
-  if (!raw) return ''
-  const iso = raw.includes('T') ? raw : raw.replace(' ', 'T')
-  const dt = new Date(iso)
-  if (Number.isNaN(dt.getTime())) return ''
-  const hh = String(dt.getHours()).padStart(2, '0')
-  const mm = String(dt.getMinutes()).padStart(2, '0')
-  return `${hh}:${mm}`
+  return formatUtcToLocalTime(raw)
 }
 
 function getDiaryMeta(d: DiaryRecord): string {
-  const datePart = d.diary_date || (d.created || '').slice(0, 10)
+  const datePart = d.diary_date || formatUtcToLocalDate(d.created)
   const timePart = formatCreatedHHmm(d.created)
   const dateTimePart = timePart ? `${datePart} ${timePart}` : datePart
   return [dateTimePart, d.mood, d.weather].filter(Boolean).join(' · ')
@@ -207,7 +323,7 @@ function getAggregatedReactions(diaryId: string): AggregatedReaction[] {
       myReactionId: '',
     }
     existing.count += 1
-    if (r.user === authStore.user?.id) {
+    if (r.user === (authStore.isPaired ? authStore.user?.id : DEMO_SELF_ID)) {
       existing.myReactionId = r.id
     }
     map.set(r.emoji, existing)
@@ -216,6 +332,10 @@ function getAggregatedReactions(diaryId: string): AggregatedReaction[] {
 }
 
 async function toggleReaction(diaryId: string, emoji: string) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   const coupleId = authStore.couple?.id
   const userId = authStore.user?.id
   if (!coupleId || !userId) return
@@ -237,12 +357,16 @@ async function toggleReaction(diaryId: string, emoji: string) {
       reactions.value = [...reactions.value, created]
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : '操作失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   }
 }
 
 function openEmojiForDiary(diaryId: string) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   reactionTargetDiaryId.value = diaryId
   showEmojiModal.value = true
 }
@@ -253,39 +377,52 @@ function onEmojiSelected(emoji: string) {
 }
 
 function openCommentForDiary(diaryId: string) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   commentTargetDiaryId.value = diaryId
+  commentReplyToName.value = ''
   commentInput.value = ''
   commentImages.value = []
   showCommentModal.value = true
 }
 
-function handleChooseCommentImages() {
+function openReplyComment(diaryId: string, authorName: string) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
+  commentTargetDiaryId.value = diaryId
+  commentReplyToName.value = authorName
+  commentInput.value = ''
+  commentImages.value = []
+  showCommentModal.value = true
+}
+
+async function handleChooseCommentImages() {
   if (uploadingCommentImg.value) return
   const remain = 3 - commentImages.value.length
   if (remain <= 0) {
-    uni.showToast({ title: '评论最多添加 3 张图片', icon: 'none' })
+    uni.showToast({ title: t('diary.commentMaxImg'), icon: 'none' })
     return
   }
-  uni.chooseImage({
-    count: remain,
-    sizeType: ['compressed'],
-    success: async (res) => {
-      const paths = res.tempFilePaths || []
-      if (paths.length === 0) return
-      uploadingCommentImg.value = true
-      try {
-        for (const p of paths) {
-          const uploaded = await uploadImage(p)
-          commentImages.value = [...commentImages.value, uploaded.publicUrl]
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '上传评论图片失败'
-        uni.showToast({ title: message, icon: 'none' })
-      } finally {
-        uploadingCommentImg.value = false
-      }
-    },
-  })
+  uploadingCommentImg.value = true
+  try {
+    const paths = await chooseLocalImages({
+      count: remain,
+      sizeType: ['compressed'],
+    })
+    for (const p of paths) {
+      const uploaded = await uploadImage(p)
+      commentImages.value = [...commentImages.value, uploaded.publicUrl]
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : t('common.opFailed')
+    uni.showToast({ title: message, icon: 'none', duration: 2500 })
+  } finally {
+    uploadingCommentImg.value = false
+  }
 }
 
 function removeCommentImage(idx: number) {
@@ -296,7 +433,7 @@ async function handleSubmitComment() {
   if (submittingComment.value || uploadingCommentImg.value) return
   const content = commentInput.value.trim()
   if (!content && commentImages.value.length === 0) {
-    uni.showToast({ title: '请输入评论内容或添加图片', icon: 'none' })
+    uni.showToast({ title: t('diary.commentNeedInput'), icon: 'none' })
     return
   }
   const coupleId = authStore.couple?.id
@@ -308,7 +445,7 @@ async function handleSubmitComment() {
     if (content) {
       const check = await msgSecCheck(content, 2)
       if (!check.passed) {
-        uni.showToast({ title: '评论内容包含违规词汇，请修改后再发送', icon: 'none' })
+        uni.showToast({ title: t('diary.commentSecBlocked'), icon: 'none' })
         return
       }
     }
@@ -318,6 +455,7 @@ async function handleSubmitComment() {
       author: userId,
       content,
       images: commentImages.value,
+      reply_to_name: commentReplyToName.value || '',
     })
     comments.value = [
       ...comments.value,
@@ -325,7 +463,7 @@ async function handleSubmitComment() {
     ]
     showCommentModal.value = false
   } catch (err) {
-    const message = err instanceof Error ? err.message : '发送评论失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     submittingComment.value = false
@@ -334,8 +472,8 @@ async function handleSubmitComment() {
 
 function handleDeleteComment(commentId: string) {
   uni.showModal({
-    title: '删除评论',
-    content: '确定删除这条评论吗？',
+    title: t('diary.delCommentTitle'),
+    content: t('diary.delCommentMsg'),
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
@@ -343,7 +481,7 @@ function handleDeleteComment(commentId: string) {
         await deleteDiaryComment(commentId)
         comments.value = comments.value.filter((c) => c.id !== commentId)
       } catch (err) {
-        const message = err instanceof Error ? err.message : '删除失败'
+        const message = err instanceof Error ? err.message : t('common.deleteFailed')
         uni.showToast({ title: message, icon: 'none' })
       }
     },
@@ -352,17 +490,17 @@ function handleDeleteComment(commentId: string) {
 
 function handleDeleteDiary(d: DiaryRecord) {
   uni.showModal({
-    title: '删除日记',
-    content: '删除后无法恢复，确定删除这篇日记吗？',
+    title: t('diary.delDiaryTitle'),
+    content: t('diary.delDiaryMsg'),
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
       try {
         await deleteDiary(d.id)
         diaries.value = diaries.value.filter((item) => item.id !== d.id)
-        uni.showToast({ title: '已删除', icon: 'success' })
+        uni.showToast({ title: t('common.deleted'), icon: 'success' })
       } catch (err) {
-        const message = err instanceof Error ? err.message : '删除失败'
+        const message = err instanceof Error ? err.message : t('common.deleteFailed')
         uni.showToast({ title: message, icon: 'none' })
       }
     },
@@ -380,64 +518,121 @@ function previewImages(urls: string[], current: string) {
 function openDiaryMedia(d: DiaryRecord, index: number) {
   liveModalItems.value = d.images.map((url) => ({
     url,
-    date: d.diary_date || (d.created || '').slice(0, 10),
+    date: d.diary_date || formatUtcToLocalDate(d.created),
   }))
   liveModalIndex.value = index
   showLiveModal.value = true
 }
 
+function handleFabClick() {
+  if (activeMainTab.value === 'todo') {
+    todoSectionRef.value?.openCreateTodo()
+  } else {
+    goCreateDiary()
+  }
+}
+
 function goCreateDiary() {
+  if (remoteConfigStore.isDiaryContentBlocked) {
+    uni.showToast({ title: t('diary.unavailable'), icon: 'none' })
+    return
+  }
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   uni.navigateTo({ url: '/pages/diary-edit/index' })
 }
 
 function goEditDiary(id: string) {
+  if (remoteConfigStore.isDiaryContentBlocked) {
+    uni.showToast({ title: t('diary.unavailable'), icon: 'none' })
+    return
+  }
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   uni.navigateTo({ url: `/pages/diary-edit/index?id=${id}` })
 }
 
 function goAlbum() {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   uni.navigateTo({ url: '/pages/album/index' })
 }
 </script>
 
 <template>
-  <view class="er-page diary-page" :style="themeStore.themeStyleVars">
-    <UnpairedGateCard v-if="!authStore.isPaired" />
-
-    <template v-else>
-      <!-- 1. 顶栏 -->
-      <view class="top-bar">
-        <text class="top-title">日记</text>
-        <view class="top-actions">
-          <view class="icon-btn" @click="showSearch = !showSearch">
-            <text class="icon-char">🔍</text>
-          </view>
-          <view class="icon-btn" @click="goAlbum">
-            <text class="icon-char">🖼️</text>
-          </view>
-          <view class="icon-btn" @click="handleRefresh">
-            <text class="icon-char">{{ refreshing ? '…' : '↻' }}</text>
-          </view>
+  <view
+    class="er-page diary-page"
+    :class="{ 'er-liquid-glass': themeStore.liquidGlass.enabled }"
+    :style="themeStore.themeStyleVars"
+  >
+    <AppBackgroundLayer />
+    <!-- 1. 顶栏（开启日记时显示 日记 | 待办 切换；关闭日记时仅显示 待办） -->
+    <view class="top-bar">
+      <view v-if="remoteConfigStore.showDiary" class="main-tabs">
+        <text
+          class="main-tab-btn"
+          :class="{ active: activeMainTab === 'diary' }"
+          @click="switchMainTab('diary')"
+        >
+          {{ t('diary.title') }}
+        </text>
+        <text
+          class="main-tab-btn"
+          :class="{ active: activeMainTab === 'todo' }"
+          @click="switchMainTab('todo')"
+        >
+          {{ t('house.tabTodo') }}
+        </text>
+      </view>
+      <text v-else class="top-title">{{ t('house.tabTodo') }}</text>
+      <view class="top-actions">
+        <view v-if="!remoteConfigStore.isDiaryContentBlocked && activeMainTab === 'diary'" class="icon-btn" @click="showSearch = !showSearch">
+          <text class="icon-char">🔍</text>
+        </view>
+        <view v-if="remoteConfigStore.showAlbum && !remoteConfigStore.isDiaryContentBlocked && activeMainTab === 'diary'" class="icon-btn" @click="goAlbum">
+          <text class="icon-char">🖼️</text>
+        </view>
+        <view class="icon-btn" @click="handleRefresh">
+          <text class="icon-char">{{ refreshing ? '…' : '↻' }}</text>
         </view>
       </view>
+    </view>
 
+    <PreviewBanner v-if="!authStore.isPaired" />
+
+      <view v-if="activeMainTab === 'todo'" class="todo-host">
+        <DiaryTodoSection ref="todoSectionRef" />
+      </view>
+
+      <view v-else-if="remoteConfigStore.isDiaryContentBlocked" class="er-card empty-card">
+        <text class="empty-text">{{ t('diary.unavailable') }}</text>
+      </view>
+
+      <template v-else>
       <!-- 搜索栏 -->
       <view v-if="showSearch" class="search-wrap">
         <input
           v-model="keyword"
           class="search-input"
           type="text"
-          placeholder="搜索日记内容、心情、天气或地点"
+          :placeholder="t('diary.searchPlaceholder')"
         />
-        <text v-if="keyword" class="search-clear" @click="keyword = ''">清除</text>
+        <text v-if="keyword" class="search-clear" @click="keyword = ''">{{ t('common.clear') }}</text>
       </view>
 
       <!-- 2. 可见性筛选胶囊 -->
       <view class="filter-row">
         <view
           v-for="tab in [
-            { key: 'all', label: '全部' },
-            { key: 'couple', label: '共享' },
-            { key: 'private', label: '仅自己' },
+            { key: 'all', label: t('common.all') },
+            { key: 'couple', label: t('diary.tabCouple') },
+            { key: 'private', label: t('diary.tabPrivate') },
           ]"
           :key="tab.key"
           class="filter-pill"
@@ -450,7 +645,7 @@ function goAlbum() {
 
       <!-- 3. 日记卡片流 -->
       <view v-if="filteredDiaries.length === 0" class="er-card empty-card">
-        <text class="empty-text">还没有符合条件的日记，点击右下角写一篇吧</text>
+        <text class="empty-text">{{ t('diary.empty') }}</text>
       </view>
 
       <view v-else class="diary-list">
@@ -459,7 +654,7 @@ function goAlbum() {
           :id="`diary-${d.id}`"
           :key="d.id"
           class="er-card diary-card"
-          :class="{ focused: focusedDiaryId === d.id }"
+          :class="{ focused: focusedDiaryId === d.id, pinned: Boolean(d.pinned) }"
         >
           <view class="card-header">
             <view class="author-left">
@@ -475,7 +670,8 @@ function goAlbum() {
               <view class="author-info">
                 <view class="name-line">
                   <text class="author-name">{{ getAuthorName(d.author) }}</text>
-                  <text v-if="d.visibility === 'private'" class="private-badge">仅自己</text>
+                  <text v-if="d.pinned" class="pinned-badge">📌 {{ t('diary.pinnedTag') }}</text>
+                  <text v-if="d.visibility === 'private'" class="private-badge">{{ t('diary.onlySelf') }}</text>
                 </view>
                 <text class="meta-line">{{ getDiaryMeta(d) }}</text>
               </view>
@@ -522,9 +718,9 @@ function goAlbum() {
           <view
             v-if="d.pin && pinMap.get(d.pin)"
             class="pin-chip"
-            @click="mapFocusStore.focusPin(d.pin)"
+            @click="remoteConfigStore.showMap && mapFocusStore.focusPin(d.pin)"
           >
-            <text class="pin-chip-text">📍 {{ pinMap.get(d.pin)?.name }} ›</text>
+            <text class="pin-chip-text">📍 {{ pinMap.get(d.pin)?.name }}{{ remoteConfigStore.showMap ? ' ›' : '' }}</text>
           </view>
 
           <!-- 表情回应与评论按钮栏 -->
@@ -552,17 +748,23 @@ function goAlbum() {
               v-for="c in getDiaryComments(d.id)"
               :key="c.id"
               class="comment-item"
+              @click="openReplyComment(d.id, getAuthorName(c.author))"
             >
               <view class="comment-row">
                 <text class="comment-text">
-                  <text class="comment-author">{{ getAuthorName(c.author) }}: </text>{{ c.content || (c.images?.length ? '[图片]' : '') }}
+                  <text class="comment-author">{{ getAuthorName(c.author) }}</text>
+                  <template v-if="c.reply_to_name">
+                    <text class="comment-reply-word"> {{ t('diary.replyWord') }} </text>
+                    <text class="comment-author">{{ c.reply_to_name }}</text>
+                  </template>
+                  <text>：{{ c.content || (c.images?.length ? t('diary.imageTag') : '') }}</text>
                 </text>
                 <text
                   v-if="c.author === authStore.user?.id"
                   class="comment-del"
-                  @click="handleDeleteComment(c.id)"
+                  @click.stop="handleDeleteComment(c.id)"
                 >
-                  删除
+                  {{ t('common.delete') }}
                 </text>
               </view>
               <view v-if="c.images && c.images.length > 0" class="comment-img-row">
@@ -579,16 +781,16 @@ function goAlbum() {
           </view>
         </view>
       </view>
+      </template>
 
-      <!-- 右下角写日记 FAB -->
-      <view class="fab-btn" @click="goCreateDiary">
-        <text class="fab-icon">✎</text>
+      <!-- 右下角 FAB（日记或待办） -->
+      <view v-if="activeMainTab === 'todo' || !remoteConfigStore.isDiaryContentBlocked" class="fab-btn" @click="handleFabClick">
+        <text class="fab-icon">{{ activeMainTab === 'todo' ? '+' : '✎' }}</text>
       </view>
-    </template>
 
     <EmojiPickerModal
       v-model="showEmojiModal"
-      title="添加表情回应"
+      :title="t('emoji.defaultTitle')"
       @select="onEmojiSelected"
     />
 
@@ -598,15 +800,17 @@ function goAlbum() {
       custom-style="width: 640rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
     >
       <view class="comment-modal" :style="themeStore.themeStyleVars">
-        <text class="modal-title">写一条评论</text>
+        <text class="modal-title">
+          {{ commentReplyToName ? t('diary.replyTitle', { name: commentReplyToName }) : t('diary.commentTitle') }}
+        </text>
         <textarea
           v-model="commentInput"
           class="comment-textarea"
           maxlength="500"
-          placeholder="想对 TA 说点什么..."
+          :placeholder="commentReplyToName ? t('diary.replyPlaceholder', { name: commentReplyToName }) : t('diary.commentPlaceholder')"
         />
         <view class="comment-upload-section">
-          <text class="comment-upload-label">配图（{{ commentImages.length }}/3）</text>
+          <text class="comment-upload-label">{{ t('diary.commentPhotos', { n: commentImages.length }) }}</text>
           <view class="comment-upload-grid">
             <view v-for="(cImg, cIdx) in commentImages" :key="`${cImg}_${cIdx}`" class="comment-slot">
               <image class="comment-slot-img" :src="cImg" mode="aspectFill" @click="previewImages(commentImages, cImg)" />
@@ -623,9 +827,10 @@ function goAlbum() {
           type="primary"
           block
           :loading="submittingComment || uploadingCommentImg"
+          :disabled="submittingComment || uploadingCommentImg"
           @click="handleSubmitComment"
         >
-          发送评论
+          {{ t('diary.sendComment') }}
         </wd-button>
       </view>
     </wd-popup>
@@ -635,6 +840,8 @@ function goAlbum() {
       :items="liveModalItems"
       :initial-index="liveModalIndex"
     />
+
+    <CustomTabBar active="diary" />
   </view>
 </template>
 
@@ -643,7 +850,12 @@ function goAlbum() {
   display: flex;
   flex-direction: column;
   gap: 20rpx;
-  padding-bottom: 140rpx;
+  padding-bottom: calc(220rpx + env(safe-area-inset-bottom));
+}
+
+.todo-host {
+  position: static !important;
+  z-index: auto !important;
 }
 
 .top-bar {
@@ -651,6 +863,31 @@ function goAlbum() {
   align-items: center;
   justify-content: space-between;
   padding: 4rpx 8rpx;
+}
+
+.main-tabs {
+  display: flex;
+  align-items: baseline;
+  gap: 28rpx;
+}
+
+.main-tab-btn {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: var(--er-text-muted);
+  padding-bottom: 6rpx;
+  border-bottom: 4rpx solid transparent;
+
+  &.active {
+    font-size: 42rpx;
+    font-weight: 700;
+    color: var(--er-text);
+    border-bottom-color: var(--er-primary-dark);
+  }
+}
+
+.comment-reply-word {
+  color: var(--er-text-muted);
 }
 
 .top-title {
@@ -752,10 +989,23 @@ function goAlbum() {
   padding: 30rpx 32rpx;
   transition: box-shadow 0.25s ease, border-color 0.25s ease;
 
+  &.pinned {
+    border-color: var(--er-primary);
+  }
+
   &.focused {
     border: 2rpx solid var(--er-primary-dark);
     box-shadow: 0 8rpx 28rpx rgba(232, 160, 168, 0.35);
   }
+}
+
+.pinned-badge {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: var(--er-primary-dark);
+  background-color: var(--er-pill-bg);
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
 }
 
 .card-header {
@@ -1000,7 +1250,7 @@ function goAlbum() {
 .fab-btn {
   position: fixed;
   right: 36rpx;
-  bottom: 48rpx;
+  bottom: calc(140rpx + env(safe-area-inset-bottom));
   width: 104rpx;
   height: 104rpx;
   border-radius: 999rpx;

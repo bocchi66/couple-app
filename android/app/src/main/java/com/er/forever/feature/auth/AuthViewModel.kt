@@ -39,11 +39,18 @@ class AuthViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
     private var countdownJob: Job? = null
+    private var lastSyncedBaseUrl: String = ""
 
     init {
         viewModelScope.launch {
-            val session = authRepository.sessionFlow.first()
-            _uiState.update { it.copy(baseUrl = session.baseUrl) }
+            authRepository.sessionFlow.collect { session ->
+                val incoming = session.baseUrl
+                val currentInput = _uiState.value.baseUrl
+                if (currentInput.isBlank() || currentInput == lastSyncedBaseUrl) {
+                    _uiState.update { it.copy(baseUrl = incoming) }
+                }
+                lastSyncedBaseUrl = incoming
+            }
         }
     }
 
@@ -130,10 +137,27 @@ class AuthViewModel @Inject constructor(
         viewModelScope.launch {
             authRepository.updateBaseUrl(_uiState.value.baseUrl)
             val updated = authRepository.sessionFlow.first().baseUrl
+            lastSyncedBaseUrl = updated
             _uiState.update {
                 it.copy(
                     baseUrl = updated,
                     baseUrlSavedHint = "已保存服务器地址：$updated"
+                )
+            }
+        }
+    }
+
+    fun resetDefaultBaseUrl() {
+        viewModelScope.launch {
+            authRepository.resetToDefaultServer()
+            authRepository.syncRemoteDefaultServerUrl()
+            val updated = authRepository.sessionFlow.first().baseUrl
+            lastSyncedBaseUrl = updated
+            _uiState.update {
+                it.copy(
+                    baseUrl = updated,
+                    baseUrlSavedHint = "已恢复默认服务器地址：$updated",
+                    errorMessage = null
                 )
             }
         }

@@ -21,11 +21,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,14 +55,21 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.er.forever.R
+import com.er.forever.core.i18n.AppLanguage
+import com.er.forever.core.i18n.LanguagePickerDialog
+import com.er.forever.core.i18n.LocalAppStrings
 
 @Composable
 fun AuthScreen(
+    currentLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onAuthSuccess: (paired: Boolean) -> Unit,
     viewModel: AuthViewModel = hiltViewModel()
 ) {
+    val s = LocalAppStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showServerConfig by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
     LaunchedEffect(showServerConfig) {
@@ -80,7 +92,28 @@ fun AuthScreen(
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = { showLanguageDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Language,
+                        contentDescription = s.languageTitle,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = when (currentLanguage) {
+                            AppLanguage.SYSTEM -> s.languageSystem
+                            else -> currentLanguage.nativeLabel
+                        },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
 
             Box(
                 modifier = Modifier
@@ -105,14 +138,14 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "我们俩",
+                text = s.appName,
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "只属于两个人的小世界",
+                text = s.appTagline,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -146,12 +179,12 @@ fun AuthScreen(
                         Tab(
                             selected = !state.isRegisterMode,
                             onClick = { viewModel.toggleMode(false) },
-                            text = { Text("登录") }
+                            text = { Text(s.tabLogin) }
                         )
                         Tab(
                             selected = state.isRegisterMode,
                             onClick = { viewModel.toggleMode(true) },
-                            text = { Text("注册") }
+                            text = { Text(s.tabRegister) }
                         )
                     }
 
@@ -162,7 +195,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = state.nickname,
                                 onValueChange = viewModel::updateNickname,
-                                label = { Text("昵称（对方看到的称呼）") },
+                                label = { Text(s.nicknameLabel) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -173,7 +206,7 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = state.email,
                         onValueChange = viewModel::updateEmail,
-                        label = { Text("邮箱") },
+                        label = { Text(s.emailLabel) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth()
@@ -190,7 +223,7 @@ fun AuthScreen(
                                 OutlinedTextField(
                                     value = state.emailCode,
                                     onValueChange = viewModel::updateEmailCode,
-                                    label = { Text("邮箱验证码") },
+                                    label = { Text(s.verifyCodeLabel) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.weight(1f)
@@ -202,9 +235,9 @@ fun AuthScreen(
                                 ) {
                                     Text(
                                         when {
-                                            state.isSendingCode -> "发送中..."
-                                            state.codeCountdown > 0 -> "${state.codeCountdown}s"
-                                            else -> "获取验证码"
+                                            state.isSendingCode -> s.loading
+                                            state.codeCountdown > 0 -> String.format(s.resendCodeFmt, state.codeCountdown)
+                                            else -> s.sendCode
                                         }
                                     )
                                 }
@@ -225,7 +258,7 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = state.password,
                         onValueChange = viewModel::updatePassword,
-                        label = { Text("密码（至少 8 位）") },
+                        label = { Text(s.passwordLabel) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -238,7 +271,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = state.passwordConfirm,
                                 onValueChange = viewModel::updatePasswordConfirm,
-                                label = { Text("确认密码") },
+                                label = { Text(s.passwordConfirmLabel) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -276,7 +309,7 @@ fun AuthScreen(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Text(if (state.isRegisterMode) "注册并进入" else "登录")
+                            Text(if (state.isRegisterMode) s.registerButton else s.loginButton)
                         }
                     }
                 }
@@ -285,7 +318,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = if (showServerConfig) "收起服务器配置" else "配置服务器地址（PocketBase HTTPS）",
+                text = if (showServerConfig) "收起服务器配置" else "配置服务器地址（支持 HTTP / HTTPS）",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -313,15 +346,19 @@ fun AuthScreen(
                             value = state.baseUrl,
                             onValueChange = viewModel::updateBaseUrlInput,
                             label = { Text("服务器地址") },
-                            placeholder = { Text("https://api.yourdomain.com/") },
+                            placeholder = { Text("http://IP:8090/ 或 https://域名/") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            TextButton(onClick = viewModel::resetDefaultBaseUrl) {
+                                Text("恢复默认")
+                            }
                             OutlinedButton(onClick = viewModel::saveBaseUrl) {
                                 Text("保存地址")
                             }
@@ -337,5 +374,13 @@ fun AuthScreen(
                 }
             }
         }
+    }
+
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelect = onSelectLanguage,
+            onDismiss = { showLanguageDialog = false }
+        )
     }
 }

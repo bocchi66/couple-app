@@ -8,6 +8,7 @@ export interface UserRecord {
   birthday: string
   birthday_lunar: boolean
   is_bot?: boolean
+  wx_openid?: string
   wx_openid_bound?: boolean
   is_wx_placeholder_email?: boolean
 }
@@ -44,6 +45,7 @@ export interface CoupleRecord {
   start_date: string
   home_title: string
   is_bot_partner?: boolean
+  milestones_seeded?: boolean
   custom_moods: unknown[]
   diary_mood_tags: string[]
   diary_weather_tags: string[]
@@ -106,6 +108,7 @@ export interface AnniversaryRecord {
   is_lunar: boolean
   yearly: boolean
   pinned: boolean
+  is_milestone?: boolean
   sort_order: number
 }
 
@@ -123,8 +126,10 @@ export interface AnnouncementRecord {
   title: string
   content: string
   image: string
+  images?: string[]
   image_url: string
   published: boolean
+  pinned?: boolean
   created: string
   updated: string
 }
@@ -152,6 +157,7 @@ export interface DiaryRecord {
   visibility: DiaryVisibility
   diary_date: string
   pin?: string
+  pinned?: boolean
   created: string
   updated: string
 }
@@ -163,6 +169,7 @@ export interface DiaryCommentRecord {
   author: string
   content: string
   images?: string[]
+  reply_to_name?: string
   created: string
 }
 
@@ -216,6 +223,7 @@ export interface TodoRecord {
   title: string
   assignee: string
   due: string
+  end_time?: string
   done: boolean
   done_by: string
   chore_template: string
@@ -338,7 +346,30 @@ export interface MsgSecCheckResponse {
   label: number
 }
 
+export interface WechatPublicConfigResponse {
+  show_diary: boolean
+  diary_unavailable?: boolean
+  show_partner_card?: boolean
+  show_friend_pairing?: boolean
+  show_solo_pairing?: boolean
+  show_map?: boolean
+  show_album?: boolean
+  show_sponsor?: boolean
+  show_home?: boolean
+  show_house?: boolean
+}
+
 export interface WechatConfigResponse {
+  show_diary?: boolean
+  diary_unavailable?: boolean
+  show_partner_card?: boolean
+  show_friend_pairing?: boolean
+  show_solo_pairing?: boolean
+  show_map?: boolean
+  show_album?: boolean
+  show_sponsor?: boolean
+  show_home?: boolean
+  show_house?: boolean
   subscribe_templates: {
     todo: string
     anniversary: string

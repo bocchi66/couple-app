@@ -31,7 +31,7 @@ export function listDiaries(page = 1, perPage = 50) {
     {
       page,
       perPage,
-      sort: '-diary_date,-created',
+      sort: '-pinned,-diary_date,-created',
     }
   )
 }
@@ -50,10 +50,12 @@ export function createDiary(payload: {
   visibility: DiaryVisibility
   diary_date: string
   pin?: string
+  pinned?: boolean
 }) {
   return http.post<DiaryRecord>('/api/collections/diaries/records', {
     ...payload,
     pin: payload.pin || '',
+    pinned: Boolean(payload.pinned),
   })
 }
 
@@ -67,6 +69,7 @@ export function updateDiary(
     visibility: DiaryVisibility
     diary_date: string
     pin: string
+    pinned: boolean
   }>
 ) {
   return http.patch<DiaryRecord>(`/api/collections/diaries/records/${id}`, {
@@ -94,10 +97,12 @@ export function createDiaryComment(payload: {
   author: string
   content: string
   images?: string[]
+  reply_to_name?: string
 }) {
   return http.post<DiaryCommentRecord>('/api/collections/diary_comments/records', {
     ...payload,
     images: payload.images || [],
+    reply_to_name: payload.reply_to_name || '',
   })
 }
 

@@ -48,6 +48,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.er.forever.core.i18n.AppStrings
+import com.er.forever.core.i18n.LocalAppStrings
+import com.er.forever.core.ui.theme.LiquidGlassChip
+import com.er.forever.core.ui.theme.LocalLiquidGlassBottomPadding
+import com.er.forever.core.ui.theme.erCardContainerColor
+import com.er.forever.core.ui.theme.erCardModifier
 import com.er.forever.core.ui.component.LiveAwareAsyncImage
 import com.er.forever.core.ui.component.LivePhotoFullscreenView
 import com.er.forever.feature.diary.AlbumMonthGroup
@@ -55,10 +61,18 @@ import com.er.forever.feature.diary.AlbumPhotoItem
 import com.er.forever.feature.diary.AlbumPhotoSource
 import com.er.forever.feature.diary.DiaryViewModel
 
-private enum class AlbumFilter(val label: String) {
-    ALL("全部"),
-    DIARY("日记"),
-    PIN("足迹")
+private enum class AlbumFilter {
+    ALL,
+    DIARY,
+    PIN,
+    BUCKET;
+
+    fun label(s: AppStrings): String = when (this) {
+        ALL -> s.albumFilterAll
+        DIARY -> s.albumFilterDiary
+        PIN -> s.albumFilterPin
+        BUCKET -> "清单"
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,8 +81,10 @@ fun AlbumScreen(
     onBack: () -> Unit,
     onOpenDiary: (String) -> Unit = {},
     onOpenPin: (String) -> Unit = {},
+    onOpenBucket: (String) -> Unit = {},
     viewModel: DiaryViewModel = hiltViewModel()
 ) {
+    val s = LocalAppStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var previewPhoto by remember { mutableStateOf<AlbumPhotoItem?>(null) }
     var filter by remember { mutableStateOf(AlbumFilter.ALL) }
@@ -77,7 +93,12 @@ fun AlbumScreen(
         if (filter == AlbumFilter.ALL) {
             state.albumGroups
         } else {
-            val targetSource = if (filter == AlbumFilter.DIARY) AlbumPhotoSource.DIARY else AlbumPhotoSource.PIN
+            val targetSource = when (filter) {
+                AlbumFilter.DIARY -> AlbumPhotoSource.DIARY
+                AlbumFilter.PIN -> AlbumPhotoSource.PIN
+                AlbumFilter.BUCKET -> AlbumPhotoSource.BUCKET
+                AlbumFilter.ALL -> AlbumPhotoSource.DIARY
+            }
             state.albumGroups.mapNotNull { group ->
                 val photos = group.photos.filter { it.sourceType == targetSource }
                 if (photos.isEmpty()) null else AlbumMonthGroup(monthLabel = group.monthLabel, photos = photos)
@@ -86,13 +107,13 @@ fun AlbumScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "我们的相册",
+                        text = s.albumTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -101,12 +122,12 @@ fun AlbumScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = s.back
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = Color.Transparent
                 ),
                 windowInsets = WindowInsets(0)
             )
@@ -124,10 +145,10 @@ fun AlbumScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AlbumFilter.entries.forEach { item ->
-                    FilterChip(
+                    LiquidGlassChip(
                         selected = filter == item,
-                        onClick = { filter = item },
-                        label = { Text(item.label) }
+                        label = item.label(s),
+                        onClick = { filter = item }
                     )
                 }
             }
@@ -140,11 +161,12 @@ fun AlbumScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Card(
+                        modifier = erCardModifier(),
                         shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(containerColor = erCardContainerColor())
                     ) {
                         Text(
-                            text = "相册会自动收录你们日记与地图足迹中上传的照片，快去记录第一张回忆吧。",
+                            text = s.albumEmpty,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(20.dp)
@@ -154,7 +176,12 @@ fun AlbumScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        top = 12.dp,
+                        end = 20.dp,
+                        bottom = 12.dp + LocalLiquidGlassBottomPadding.current
+                    ),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     items(filteredGroups, key = { it.monthLabel }) { group ->
@@ -238,10 +265,10 @@ fun AlbumScreen(
                             val sourceType = photo.sourceType
                             previewPhoto = null
                             onBack()
-                            if (sourceType == AlbumPhotoSource.DIARY) {
-                                onOpenDiary(targetId)
-                            } else {
-                                onOpenPin(targetId)
+                            when (sourceType) {
+                                AlbumPhotoSource.DIARY -> onOpenDiary(targetId)
+                                AlbumPhotoSource.PIN -> onOpenPin(targetId)
+                                AlbumPhotoSource.BUCKET -> onOpenBucket(targetId)
                             }
                         }
                         .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -260,7 +287,11 @@ fun AlbumScreen(
                         )
                         if (canJump) {
                             Text(
-                                text = if (photo.sourceType == AlbumPhotoSource.DIARY) "查看日记 ↗" else "查看足迹 ↗",
+                                text = when (photo.sourceType) {
+                                    AlbumPhotoSource.DIARY -> s.viewDiaryJump
+                                    AlbumPhotoSource.PIN -> s.viewPinJump
+                                    AlbumPhotoSource.BUCKET -> "查看清单 ›"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )

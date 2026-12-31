@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>我们俩 · 在线监控</title>
+  <link rel="icon" type="image/png" href="./images/icons/favicon.png" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fcfafb;
+      --bg-card: #ffffff;
+      --bg-muted: #f5eff1;
+      --border: rgba(201, 107, 120, 0.16);
+      --border-strong: rgba(201, 107, 120, 0.32);
+      --text: #23191b;
+      --text-muted: #766468;
+      --accent: #c96b78;
+      --accent-hover: #b85a67;
+      --accent-soft: rgba(201, 107, 120, 0.12);
+      --ok: #2ea062;
+      --ok-soft: rgba(46, 160, 98, 0.14);
+      --danger: #d1495b;
+      --danger-soft: rgba(209, 73, 91, 0.12);
+      --shadow: 0 10px 30px rgba(48, 22, 28, 0.06);
+      --radius: 18px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121011;
+        --bg-card: #1b1718;
+        --bg-muted: #262022;
+        --border: rgba(232, 146, 158, 0.16);
+        --border-strong: rgba(232, 146, 158, 0.34);
+        --text: #f5eef0;
+        --text-muted: #a69599;
+        --accent: #e08290;
+        --accent-hover: #eb93a0;
+        --accent-soft: rgba(224, 130, 144, 0.15);
+        --ok: #46c27e;
+        --ok-soft: rgba(70, 194, 126, 0.16);
+        --danger: #ef6f80;
+        --danger-soft: rgba(239, 111, 128, 0.16);
+        --shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 85% -10%, var(--accent-soft), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 20px 48px;
+    }
+
+    /* Login Card */
+    .login-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 32px 28px 28px;
+      box-shadow: var(--shadow);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      object-fit: cover;
+    }
+
+    .brand-title {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .field input {
+      width: 100%;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .field input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .btn-primary {
+      width: 100%;
+      height: 44px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.18s ease, opacity 0.18s ease;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .alert-error {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 13px;
+    }
+
+    /* Dashboard */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .topbar-left img {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      object-fit: cover;
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 3px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--ok-soft);
+      color: var(--ok);
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      animation: pulse 1.8s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% {
+        transform: scale(0.95);
+        opacity: 1;
+      }
+      50% {
+        transform: scale(1.35);
+        opacity: 0.45;
+      }
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-ghost {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--bg-muted);
+      border-color: var(--accent);
+    }
+
+    .btn-ghost:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--bg-muted);
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+
+    .segmented button {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .segmented button.active {
+      background: var(--bg-card);
+      color: var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+
+    .toolbar-note {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .hero-card {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, var(--bg-card) 0%, var(--accent-soft) 100%);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      padding: 26px 26px 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+
+    .hero-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+
+    .hero-value {
+      font-size: clamp(44px, 7vw, 62px);
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -1px;
+      font-variant-numeric: tabular-nums;
+      margin: 0 0 8px;
+    }
+
+    .hero-caption {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 820px) {
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 460px) {
+      .stats-grid {
+        grid-template-columns: 1fr;
+      }
+      .wrap {
+        padding: 20px 14px 36px;
+      }
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 18px 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .stat-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 6px;
+    }
+
+    .stat-caption {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .banner-error {
+      margin-bottom: 16px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 13px;
+      border: 1px solid rgba(209, 73, 91, 0.25);
+    }
+  </style>
+</head>
+<body>
+  <section id="loginView" class="login-shell">
+    <form id="loginForm" class="login-card" autocomplete="on">
+      <div class="brand">
+        <img src="./images/icons/favicon.png" alt="我们俩" />
+        <div>
+          <div class="brand-title">我们俩 · 在线监控</div>
+          <div class="brand-sub">请使用 PocketBase 管理员账号登录</div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="identityInput">管理员邮箱</label>
+        <input id="identityInput" type="email" name="email" placeholder="admin@example.com" required />
+      </div>
+
+      <div class="field">
+        <label for="passwordInput">管理员密码</label>
+        <input id="passwordInput" type="password" name="password" placeholder="输入超级管理员密码" required />
+      </div>
+
+      <button id="loginSubmitBtn" class="btn-primary" type="submit">登录控制台</button>
+      <div id="loginError" class="alert-error hidden"></div>
+    </form>
+  </section>
+
+  <main id="dashboardView" class="wrap hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="./images/icons/favicon.png" alt="我们俩" />
+        <div>
+          <h1>我们俩 · 在线监控</h1>
+          <div class="live-pill">
+            <span class="pulse-dot"></span>
+            <span id="lastRefreshText">等待加载...</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="refreshBtn" class="btn-ghost" type="button">立即刷新</button>
+        <button id="logoutBtn" class="btn-ghost" type="button">退出登录</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="segmented" id="windowSelector" role="group" aria-label="在线判定窗口">
+        <button type="button" data-window="3">近 3 分钟</button>
+        <button type="button" data-window="5" class="active">近 5 分钟</button>
+        <button type="button" data-window="15">近 15 分钟</button>
+      </div>
+      <div class="toolbar-note">每 15 秒自动刷新（页面后台时暂停）</div>
+    </div>
+
+    <div id="dashError" class="banner-error hidden"></div>
+
+    <section class="hero-card">
+      <div class="hero-label">当前在线</div>
+      <div id="onlineUsersVal" class="hero-value">-</div>
+      <div id="onlineUsersCaption" class="hero-caption">近 5 分钟内活跃的真实用户 · 已排除人机伴侣</div>
+    </section>
+
+    <section class="stats-grid">
+      <article class="stat-card">
+        <div class="stat-title">今日活跃 (DAU)</div>
+        <div id="dauVal" class="stat-value">-</div>
+        <div class="stat-caption">北京时间今日活跃用户</div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-title">总用户数</div>
+        <div id="totalUsersVal" class="stat-value">-</div>
+        <div class="stat-caption">已排除人机伴侣账号</div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-title">今日新增</div>
+        <div id="newUsersVal" class="stat-value">-</div>
+        <div class="stat-caption">北京时间今日新注册</div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-title">已配对情侣</div>
+        <div id="pairedCouplesVal" class="stat-value">-</div>
+        <div id="pairedCouplesCaption" class="stat-caption">真人配对</div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const TOKEN_KEY = "er_monitor_pb_token";
+      const WINDOW_KEY = "er_monitor_window";
+      const LOGOUT_FLAG_KEY = "er_monitor_logged_out";
+      const PB_ADMIN_STORAGE_KEY = "__pb_superuser_auth__";
+      const REFRESH_INTERVAL_MS = 15000;
+
+      const loginView = document.getElementById("loginView");
+      const dashboardView = document.getElementById("dashboardView");
+      const loginForm = document.getElementById("loginForm");
+      const identityInput = document.getElementById("identityInput");
+      const passwordInput = document.getElementById("passwordInput");
+      const loginSubmitBtn = document.getElementById("loginSubmitBtn");
+      const loginError = document.getElementById("loginError");
+      const dashError = document.getElementById("dashError");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const logoutBtn = document.getElementById("logoutBtn");
+      const lastRefreshText = document.getElementById("lastRefreshText");
+      const windowSelector = document.getElementById("windowSelector");
+
+      const onlineUsersVal = document.getElementById("onlineUsersVal");
+      const onlineUsersCaption = document.getElementById("onlineUsersCaption");
+      const dauVal = document.getElementById("dauVal");
+      const totalUsersVal = document.getElementById("totalUsersVal");
+      const newUsersVal = document.getElementById("newUsersVal");
+      const pairedCouplesVal = document.getElementById("pairedCouplesVal");
+      const pairedCouplesCaption = document.getElementById("pairedCouplesCaption");
+
+      let currentToken = "";
+      let currentWindow = loadSavedWindow();
+      let pollTimer = null;
+      let isFetching = false;
+
+      function loadSavedWindow() {
+        try {
+          const raw = parseInt(localStorage.getItem(WINDOW_KEY) || "5", 10);
+          if (raw === 3 || raw === 5 || raw === 15) return raw;
+        } catch (_) {}
+        return 5;
+      }
+
+      function saveWindow(minutes) {
+        currentWindow = minutes;
+        try {
+          localStorage.setItem(WINDOW_KEY, String(minutes));
+        } catch (_) {}
+        updateWindowButtons();
+      }
+
+      function updateWindowButtons() {
+        const buttons = windowSelector.querySelectorAll("button[data-window]");
+        buttons.forEach((btn) => {
+          const val = parseInt(btn.getAttribute("data-window") || "5", 10);
+          btn.classList.toggle("active", val === currentWindow);
+        });
+      }
+
+      function readInitialToken() {
+        try {
+          const own = localStorage.getItem(TOKEN_KEY);
+          if (own) return own;
+        } catch (_) {}
+
+        try {
+          if (sessionStorage.getItem(LOGOUT_FLAG_KEY) === "1") {
+            return "";
+          }
+        } catch (_) {}
+
+        try {
+          const pbRaw = localStorage.getItem(PB_ADMIN_STORAGE_KEY);
+          if (pbRaw) {
+            const parsed = JSON.parse(pbRaw);
+            if (parsed && typeof parsed.token === "string" && parsed.token) {
+              return parsed.token;
+            }
+          }
+        } catch (_) {}
+        return "";
+      }
+
+      function storeToken(token) {
+        currentToken = token;
+        try {
+          localStorage.setItem(TOKEN_KEY, token);
+          sessionStorage.removeItem(LOGOUT_FLAG_KEY);
+        } catch (_) {}
+      }
+
+      function clearToken(markExplicitLogout) {
+        currentToken = "";
+        try {
+          localStorage.removeItem(TOKEN_KEY);
+          if (markExplicitLogout) {
+            sessionStorage.setItem(LOGOUT_FLAG_KEY, "1");
+          }
+        } catch (_) {}
+      }
+
+      function showLogin(errorMsg) {
+        stopPolling();
+        dashboardView.classList.add("hidden");
+        loginView.classList.remove("hidden");
+        if (errorMsg) {
+          loginError.textContent = errorMsg;
+          loginError.classList.remove("hidden");
+        } else {
+          loginError.textContent = "";
+          loginError.classList.add("hidden");
+        }
+      }
+
+      function showDashboard() {
+        loginView.classList.add("hidden");
+        dashboardView.classList.remove("hidden");
+        updateWindowButtons();
+      }
+
+      function formatBeijingTime(serverTimeStr) {
+        const ms = serverTimeStr
+          ? Date.parse(String(serverTimeStr).replace(" ", "T"))
+          : Date.now();
+        const date = Number.isNaN(ms) ? new Date() : new Date(ms);
+        try {
+          return new Intl.DateTimeFormat("zh-CN", {
+            timeZone: "Asia/Shanghai",
+            hour12: false,
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          }).format(date);
+        } catch (_) {
+          const bj = new Date(date.getTime() + 8 * 3600 * 1000);
+          const hh = String(bj.getUTCHours()).padStart(2, "0");
+          const mm = String(bj.getUTCMinutes()).padStart(2, "0");
+          const ss = String(bj.getUTCSeconds()).padStart(2, "0");
+          return `${hh}:${mm}:${ss}`;
+        }
+      }
+
+      function formatNumber(n) {
+        return typeof n === "number" ? n.toLocaleString("zh-CN") : "-";
+      }
+
+      function renderStats(data) {
+        const win = Number(data.window_minutes || currentWindow);
+        onlineUsersVal.textContent = formatNumber(data.online_users);
+        onlineUsersCaption.textContent = `近 ${win} 分钟内活跃的真实用户 · 已排除人机伴侣`;
+        dauVal.textContent = formatNumber(data.dau_today);
+        totalUsersVal.textContent = formatNumber(data.total_users);
+        newUsersVal.textContent = formatNumber(data.new_users_today);
+        pairedCouplesVal.textContent = formatNumber(data.paired_couples);
+        const botCount = Number(data.bot_couples || 0);
+        pairedCouplesCaption.textContent = botCount > 0
+          ? `真人配对 · 另含 ${formatNumber(botCount)} 组人机`
+          : "真人配对";
+        lastRefreshText.textContent = `最近更新 ${formatBeijingTime(data.server_time)}`;
+      }
+
+      async function fetchStats(showSpinner) {
+        if (!currentToken || isFetching) return;
+        isFetching = true;
+        if (showSpinner) refreshBtn.disabled = true;
+
+        try {
+          const resp = await fetch(`/api/admin/online-stats?window=${encodeURIComponent(currentWindow)}`, {
+            method: "GET",
+            headers: {
+              Authorization: currentToken,
+            },
+          });
+
+          if (resp.status === 401 || resp.status === 403) {
+            clearToken(false);
+            showLogin("管理员登录已失效，请重新登录");
+            return;
+          }
+
+          const payload = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            throw new Error(payload.message || `请求失败 (${resp.status})`);
+          }
+
+          dashError.classList.add("hidden");
+          dashError.textContent = "";
+          showDashboard();
+          renderStats(payload);
+        } catch (err) {
+          dashError.textContent = `刷新失败：${err && err.message ? err.message : "网络异常"}`;
+          dashError.classList.remove("hidden");
+        } finally {
+          isFetching = false;
+          refreshBtn.disabled = false;
+        }
+      }
+
+      function stopPolling() {
+        if (pollTimer !== null) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      function startPolling() {
+        stopPolling();
+        if (!currentToken || document.hidden) return;
+        pollTimer = setInterval(() => {
+          if (!document.hidden) {
+            fetchStats(false);
+          }
+        }, REFRESH_INTERVAL_MS);
+      }
+
+      loginForm.addEventListener("submit", async (evt) => {
+        evt.preventDefault();
+        const identity = identityInput.value.trim();
+        const password = passwordInput.value;
+        if (!identity || !password) return;
+
+        loginSubmitBtn.disabled = true;
+        loginError.classList.add("hidden");
+
+        try {
+          const resp = await fetch("/api/collections/_superusers/auth-with-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identity, password }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.token) {
+            throw new Error(data.message || "账号或密码错误");
+          }
+
+          storeToken(data.token);
+          passwordInput.value = "";
+          showDashboard();
+          await fetchStats(true);
+          startPolling();
+        } catch (err) {
+          loginError.textContent = err && err.message ? err.message : "登录失败，请检查网络";
+          loginError.classList.remove("hidden");
+        } finally {
+          loginSubmitBtn.disabled = false;
+        }
+      });
+
+      windowSelector.addEventListener("click", (evt) => {
+        const btn = evt.target && evt.target.closest("button[data-window]");
+        if (!btn) return;
+        const win = parseInt(btn.getAttribute("data-window") || "5", 10);
+        if (win === currentWindow) return;
+        saveWindow(win);
+        fetchStats(true);
+      });
+
+      refreshBtn.addEventListener("click", () => {
+        fetchStats(true);
+      });
+
+      logoutBtn.addEventListener("click", () => {
+        clearToken(true);
+        showLogin("");
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          stopPolling();
+        } else if (currentToken) {
+          fetchStats(false);
+          startPolling();
+        }
+      });
+
+      updateWindowButtons();
+      currentToken = readInitialToken();
+      if (currentToken) {
+        showDashboard();
+        fetchStats(true).then(() => {
+          if (currentToken) startPolling();
+        });
+      } else {
+        showLogin("");
+      }
+    })();
+  </script>
+</body>
+</html>

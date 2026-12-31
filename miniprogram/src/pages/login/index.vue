@@ -2,12 +2,19 @@
 import { onUnmounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { sendEmailCode } from '@/api/auth'
+import AppBackgroundLayer from '@/components/AppBackgroundLayer.vue'
 import BindEmailModal from '@/components/BindEmailModal.vue'
+import LanguagePickerModal from '@/components/LanguagePickerModal.vue'
+import LegalAgreementModal from '@/components/LegalAgreementModal.vue'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import { useThemeStore } from '@/stores/theme'
 
 const authStore = useAuthStore()
+const remoteConfigStore = useRemoteConfigStore()
 const themeStore = useThemeStore()
+const { t, currentLocaleShortLabel, applyNavTitle } = useI18n()
 
 const wxLoading = ref(false)
 const showEmailSection = ref(false)
@@ -24,9 +31,45 @@ const countdown = ref(0)
 let timer: ReturnType<typeof setInterval> | null = null
 
 const showBindEmailModal = ref(false)
+const agreed = ref(false)
+const showLegalModal = ref(false)
+const legalDocType = ref<'terms' | 'privacy'>('privacy')
+const showLangModal = ref(false)
+
+function openLegalDoc(docType: 'terms' | 'privacy') {
+  legalDocType.value = docType
+  showLegalModal.value = true
+}
+
+function ensureAgreed(onConfirm?: () => void): boolean {
+  if (agreed.value) return true
+  uni.showModal({
+    title: t('legal.modalTitle'),
+    content: t('legal.modalContentLogin'),
+    confirmText: t('legal.agreeContinue'),
+    cancelText: t('legal.disagree'),
+    confirmColor: themeStore.activePalette.primaryDark,
+    success: (res) => {
+      if (!res.confirm) return
+      agreed.value = true
+      onConfirm?.()
+    },
+  })
+  return false
+}
+
+function handleCancelLogin() {
+  const pages = getCurrentPages()
+  if (pages.length > 1) {
+    uni.navigateBack()
+  } else {
+    uni.switchTab({ url: remoteConfigStore.defaultTabUrl })
+  }
+}
 
 onShow(() => {
   themeStore.applyNativeChrome()
+  applyNavTitle('nav.login')
   if (authStore.isLoggedIn && !showBindEmailModal.value) {
     navigateAfterAuth()
   }
@@ -41,7 +84,7 @@ onUnmounted(() => {
 
 function navigateAfterAuth() {
   if (authStore.isPaired) {
-    uni.switchTab({ url: '/pages/home/index' })
+    uni.switchTab({ url: remoteConfigStore.defaultTabUrl })
   } else {
     uni.reLaunch({ url: '/pages/pairing/index' })
   }
@@ -60,6 +103,7 @@ function startCountdown() {
 }
 
 async function handleWechatLogin() {
+  if (!ensureAgreed(() => handleWechatLogin())) return
   if (wxLoading.value) return
   wxLoading.value = true
   try {
@@ -67,8 +111,8 @@ async function handleWechatLogin() {
     await authStore.syncCoupleStatus({ force: true, redirectOnUnbound: false })
 
     if (authStore.isPaired) {
-      uni.showToast({ title: '登录成功', icon: 'success' })
-      uni.switchTab({ url: '/pages/home/index' })
+      uni.showToast({ title: t('login.success'), icon: 'success' })
+      uni.switchTab({ url: remoteConfigStore.defaultTabUrl })
       return
     }
 
@@ -77,10 +121,10 @@ async function handleWechatLogin() {
       return
     }
 
-    uni.showToast({ title: '登录成功', icon: 'success' })
+    uni.showToast({ title: t('login.success'), icon: 'success' })
     uni.reLaunch({ url: '/pages/pairing/index' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '微信登录失败'
+    const message = err instanceof Error ? err.message : t('login.wxFail')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     wxLoading.value = false
@@ -88,9 +132,10 @@ async function handleWechatLogin() {
 }
 
 async function handleSendRegisterCode() {
+  if (!ensureAgreed(() => handleSendRegisterCode())) return
   const trimmed = email.value.trim().toLowerCase()
   if (!trimmed || !trimmed.includes('@')) {
-    uni.showToast({ title: '请输入有效的邮箱地址', icon: 'none' })
+    uni.showToast({ title: t('login.invalidEmail'), icon: 'none' })
     return
   }
   if (sendingCode.value || countdown.value > 0) return
@@ -98,10 +143,10 @@ async function handleSendRegisterCode() {
   sendingCode.value = true
   try {
     const res = await sendEmailCode('register', trimmed)
-    uni.showToast({ title: res.message || '验证码已发送', icon: 'none' })
+    uni.showToast({ title: res.message || t('login.codeSent'), icon: 'none' })
     startCountdown()
   } catch (err) {
-    const message = err instanceof Error ? err.message : '发送验证码失败'
+    const message = err instanceof Error ? err.message : t('login.codeFail')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     sendingCode.value = false
@@ -109,28 +154,29 @@ async function handleSendRegisterCode() {
 }
 
 async function handleEmailSubmit() {
+  if (!ensureAgreed(() => handleEmailSubmit())) return
   if (emailLoading.value) return
   const trimmedEmail = email.value.trim().toLowerCase()
   if (!trimmedEmail || !trimmedEmail.includes('@')) {
-    uni.showToast({ title: '请输入有效的邮箱地址', icon: 'none' })
+    uni.showToast({ title: t('login.invalidEmail'), icon: 'none' })
     return
   }
   if (password.value.length < 8) {
-    uni.showToast({ title: '密码长度至少需要 8 位', icon: 'none' })
+    uni.showToast({ title: t('login.pwdMin'), icon: 'none' })
     return
   }
 
   if (isRegisterMode.value) {
     if (!nickname.value.trim()) {
-      uni.showToast({ title: '请填写你的昵称', icon: 'none' })
+      uni.showToast({ title: t('login.needNickname'), icon: 'none' })
       return
     }
     if (!/^\d{6}$/.test(code.value.trim())) {
-      uni.showToast({ title: '请输入 6 位邮箱验证码', icon: 'none' })
+      uni.showToast({ title: t('login.needCode'), icon: 'none' })
       return
     }
     if (password.value !== passwordConfirm.value) {
-      uni.showToast({ title: '两次输入的密码不一致', icon: 'none' })
+      uni.showToast({ title: t('login.pwdMismatch'), icon: 'none' })
       return
     }
   }
@@ -149,10 +195,10 @@ async function handleEmailSubmit() {
       await authStore.loginWithEmail(trimmedEmail, password.value)
     }
     await authStore.syncCoupleStatus({ force: true, redirectOnUnbound: false })
-    uni.showToast({ title: isRegisterMode.value ? '注册并登录成功' : '登录成功', icon: 'success' })
+    uni.showToast({ title: isRegisterMode.value ? t('login.regSuccess') : t('login.success'), icon: 'success' })
     navigateAfterAuth()
   } catch (err) {
-    const message = err instanceof Error ? err.message : '邮箱登录失败'
+    const message = err instanceof Error ? err.message : t('login.emailFail')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     emailLoading.value = false
@@ -165,20 +211,31 @@ function handleBindModalDone() {
 </script>
 
 <template>
-  <view class="er-page login-page" :style="themeStore.themeStyleVars">
+  <view
+    class="er-page login-page"
+    :class="{ 'er-liquid-glass': themeStore.liquidGlass.enabled }"
+    :style="themeStore.themeStyleVars"
+  >
+    <AppBackgroundLayer />
+    <view class="lang-top-row">
+      <view class="lang-pill" @click="showLangModal = true">
+        <text class="lang-pill-text">🌐 {{ currentLocaleShortLabel }}</text>
+      </view>
+    </view>
+
     <view class="brand-header">
-      <text class="brand-title">我们俩</text>
-      <text class="brand-sub">只属于两个人的私密空间 · 双端数据互通</text>
+      <text class="brand-title">{{ t('common.appName') }}</text>
+      <text class="brand-sub">{{ t('login.subtitle') }}</text>
     </view>
 
     <view class="er-card login-card">
       <wd-button type="primary" block :loading="wxLoading" @click="handleWechatLogin">
-        微信一键登录
+        {{ t('login.wxBtn') }}
       </wd-button>
 
       <view class="divider-row" @click="showEmailSection = !showEmailSection">
         <text class="divider-link">
-          {{ showEmailSection ? '收起邮箱登录 / 注册 ▲' : '使用邮箱账号登录或注册 ▼' }}
+          {{ showEmailSection ? t('login.collapseEmail') : t('login.expandEmail') }}
         </text>
       </view>
 
@@ -189,14 +246,14 @@ function handleBindModalDone() {
             :class="{ active: !isRegisterMode }"
             @click="isRegisterMode = false"
           >
-            邮箱登录
+            {{ t('login.tabLogin') }}
           </view>
           <view
             class="switch-item"
             :class="{ active: isRegisterMode }"
             @click="isRegisterMode = true"
           >
-            注册新号
+            {{ t('login.tabRegister') }}
           </view>
         </view>
 
@@ -207,14 +264,14 @@ function handleBindModalDone() {
             class="er-input"
             type="text"
             maxlength="40"
-            placeholder="你的昵称"
+            :placeholder="t('login.nicknamePlaceholder')"
           />
 
           <input
             v-model="email"
             class="er-input"
             type="text"
-            placeholder="邮箱地址"
+            :placeholder="t('login.emailPlaceholder')"
           />
 
           <view v-if="isRegisterMode" class="code-row">
@@ -223,7 +280,7 @@ function handleBindModalDone() {
               class="er-input code-input"
               type="number"
               maxlength="6"
-              placeholder="6 位验证码"
+              :placeholder="t('login.codePlaceholder')"
             />
             <wd-button
               size="small"
@@ -232,7 +289,7 @@ function handleBindModalDone() {
               :disabled="countdown > 0"
               @click="handleSendRegisterCode"
             >
-              {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+              {{ countdown > 0 ? `${countdown}s` : t('login.getCode') }}
             </wd-button>
           </view>
 
@@ -240,7 +297,7 @@ function handleBindModalDone() {
             v-model="password"
             class="er-input"
             password
-            placeholder="密码（至少 8 位）"
+            :placeholder="t('login.pwdPlaceholder')"
           />
 
           <input
@@ -248,14 +305,30 @@ function handleBindModalDone() {
             v-model="passwordConfirm"
             class="er-input"
             password
-            placeholder="确认密码"
+            :placeholder="t('login.pwdConfirmPlaceholder')"
           />
 
           <wd-button plain block :loading="emailLoading" @click="handleEmailSubmit">
-            {{ isRegisterMode ? '注册并登录' : '邮箱登录' }}
+            {{ isRegisterMode ? t('login.submitRegister') : t('login.submitLogin') }}
           </wd-button>
         </view>
       </view>
+
+      <view class="agree-row">
+        <view class="agree-check" :class="{ checked: agreed }" @click="agreed = !agreed">
+          <text v-if="agreed" class="agree-tick">✓</text>
+        </view>
+        <view class="agree-text-wrap">
+          <text class="agree-text" @click="agreed = !agreed">{{ t('legal.agreePrefix') }}</text>
+          <text class="agree-link" @click="openLegalDoc('terms')">{{ t('legal.termsTitle') }}</text>
+          <text class="agree-text">{{ t('legal.agreeAnd') }}</text>
+          <text class="agree-link" @click="openLegalDoc('privacy')">{{ t('legal.privacyTitle') }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="cancel-login-row">
+      <text class="cancel-login-btn" @click="handleCancelLogin">{{ t('login.skipBrowse') }}</text>
     </view>
 
     <BindEmailModal
@@ -264,15 +337,37 @@ function handleBindModalDone() {
       @success="handleBindModalDone"
       @skip="handleBindModalDone"
     />
+
+    <LegalAgreementModal v-model="showLegalModal" :doc-type="legalDocType" />
+    <LanguagePickerModal v-model="showLangModal" @changed="applyNavTitle('nav.login')" />
   </view>
 </template>
 
 <style lang="scss" scoped>
 .login-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 36rpx;
+}
+
+.lang-top-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.lang-pill {
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  background-color: var(--er-surface);
+  border: 1rpx solid var(--er-border);
+}
+
+.lang-pill-text {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--er-primary-dark);
 }
 
 .brand-header {
@@ -365,5 +460,68 @@ function handleBindModalDone() {
 
 .code-input {
   flex: 1;
+}
+
+.agree-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding-top: 6rpx;
+}
+
+.agree-check {
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 10rpx;
+  border: 2rpx solid var(--er-border);
+  background-color: var(--er-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 4rpx;
+
+  &.checked {
+    background-color: var(--er-primary-dark);
+    border-color: var(--er-primary-dark);
+  }
+}
+
+.agree-tick {
+  font-size: 22rpx;
+  color: #ffffff;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.agree-text-wrap {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  line-height: 1.5;
+}
+
+.agree-text {
+  font-size: 23rpx;
+  color: var(--er-text-muted);
+}
+
+.agree-link {
+  font-size: 23rpx;
+  color: var(--er-primary-dark);
+  font-weight: 600;
+}
+
+.cancel-login-row {
+  display: flex;
+  justify-content: center;
+  padding: 8rpx 0;
+}
+
+.cancel-login-btn {
+  font-size: 26rpx;
+  color: var(--er-text-muted);
+  padding: 12rpx 28rpx;
 }
 </style>

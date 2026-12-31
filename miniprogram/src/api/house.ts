@@ -22,12 +22,14 @@ export function createTodo(payload: {
   title: string
   assignee?: string
   due?: string
+  end_time?: string
   chore_template?: string
 }) {
   return http.post<TodoRecord>('/api/collections/todos/records', {
     ...payload,
     assignee: payload.assignee || '',
     due: payload.due || '',
+    end_time: payload.end_time || '',
     chore_template: payload.chore_template || '',
     done: false,
     done_by: '',
@@ -40,6 +42,7 @@ export function updateTodo(
     title: string
     assignee: string
     due: string
+    end_time: string
     done: boolean
     done_by: string
     chore_template: string

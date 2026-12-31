@@ -115,6 +115,10 @@ routerAdd("POST", "/api/couple/join", (e) => {
             birthday: record.getString("birthday"),
             birthday_lunar: record.getBool("birthday_lunar"),
             is_bot: record.getBool("is_bot"),
+            is_pro: record.getBool("is_pro"),
+            badge_text: String(record.getString("badge_text") || "").trim(),
+            equipped_badge: String(record.getString("equipped_badge") || "").trim(),
+            pro_badge_style: String(record.getString("pro_badge_style") || "").trim(),
         };
     }
 
@@ -142,6 +146,7 @@ routerAdd("POST", "/api/couple/join", (e) => {
             custom_moods: parseJsonArray("custom_moods"),
             diary_mood_tags: parseJsonArray("diary_mood_tags"),
             diary_weather_tags: parseJsonArray("diary_weather_tags"),
+            bucket_categories: parseJsonArray("bucket_categories"),
         };
     }
 
@@ -264,6 +269,9 @@ routerAdd("POST", "/api/couple/join", (e) => {
                 currentUser.set("couple", restoredCouple.id);
                 txApp.save(currentUser);
 
+                const { seedInitialMilestonesIfNeeded } = require(`${__hooks}/milestone_helper.js`);
+                seedInitialMilestonesIfNeeded(txApp, restoredCouple);
+
                 if (orphanCouple && orphanCouple.id !== restoredCouple.id && orphanCouple.id !== targetCouple.id) {
                     txApp.delete(orphanCouple);
                 }
@@ -292,6 +300,9 @@ routerAdd("POST", "/api/couple/join", (e) => {
 
             currentUser.set("couple", targetCouple.id);
             txApp.save(currentUser);
+
+            const { seedInitialMilestonesIfNeeded } = require(`${__hooks}/milestone_helper.js`);
+            seedInitialMilestonesIfNeeded(txApp, targetCouple);
 
             if (orphanCouple && orphanCouple.id !== targetCouple.id) {
                 txApp.delete(orphanCouple);
@@ -333,6 +344,10 @@ routerAdd("GET", "/api/couple/me", (e) => {
             birthday: record.getString("birthday"),
             birthday_lunar: record.getBool("birthday_lunar"),
             is_bot: record.getBool("is_bot"),
+            is_pro: record.getBool("is_pro"),
+            badge_text: String(record.getString("badge_text") || "").trim(),
+            equipped_badge: String(record.getString("equipped_badge") || "").trim(),
+            pro_badge_style: String(record.getString("pro_badge_style") || "").trim(),
         };
     }
 
@@ -360,7 +375,40 @@ routerAdd("GET", "/api/couple/me", (e) => {
             custom_moods: parseJsonArray("custom_moods"),
             diary_mood_tags: parseJsonArray("diary_mood_tags"),
             diary_weather_tags: parseJsonArray("diary_weather_tags"),
+            bucket_categories: parseJsonArray("bucket_categories"),
         };
+    }
+
+    const sponsorHelper = require(`${__hooks}/sponsor_helper.js`);
+    let selfIsPro = auth.getBool("is_pro");
+    let selfBadgeText = String(auth.getString("badge_text") || "").trim();
+    const selfEquippedBadge = String(auth.getString("equipped_badge") || "").trim();
+    const selfProBadgeStyle = String(auth.getString("pro_badge_style") || "").trim();
+    const selfCreated = String(auth.getString("created") || auth.getString("updated") || "").trim();
+    let trialNoticeEnabled = /^(1|true|yes|on)$/i.test(
+        String($os.getenv("ER_TRIAL_NOTICE_ENABLED") || "").trim()
+    );
+    if (!trialNoticeEnabled) {
+        try {
+            const cfg = $app.findFirstRecordByFilter("app_config", "key = 'default'");
+            if (cfg && cfg.getBool("trial_notice_enabled")) {
+                trialNoticeEnabled = true;
+            }
+        } catch (_) {}
+    }
+    const sponsorStatus = sponsorHelper.getSponsorStatusByEmail($app, auth.getString("email"));
+    const currentBadges = sponsorHelper.parseBadgeList(selfBadgeText);
+    let missingSponsorBadge = false;
+    for (let i = 0; i < sponsorStatus.badges.length; i++) {
+        if (currentBadges.indexOf(sponsorStatus.badges[i]) === -1) {
+            missingSponsorBadge = true;
+            break;
+        }
+    }
+    if ((!selfIsPro && sponsorStatus.isPro) || missingSponsorBadge) {
+        const synced = sponsorHelper.syncUserProByEmail($app, auth.getString("email"));
+        selfIsPro = synced.isPro;
+        selfBadgeText = synced.badgeText || selfBadgeText;
     }
 
     const coupleId = auth.getString("couple");
@@ -369,6 +417,12 @@ routerAdd("GET", "/api/couple/me", (e) => {
             paired: false,
             couple: null,
             partner: null,
+            self_is_pro: selfIsPro,
+            self_badge_text: selfBadgeText,
+            self_equipped_badge: selfEquippedBadge,
+            self_pro_badge_style: selfProBadgeStyle,
+            self_created: selfCreated,
+            trial_notice_enabled: trialNoticeEnabled,
         });
     }
 
@@ -380,6 +434,12 @@ routerAdd("GET", "/api/couple/me", (e) => {
             paired: false,
             couple: null,
             partner: null,
+            self_is_pro: selfIsPro,
+            self_badge_text: selfBadgeText,
+            self_equipped_badge: selfEquippedBadge,
+            self_pro_badge_style: selfProBadgeStyle,
+            self_created: selfCreated,
+            trial_notice_enabled: trialNoticeEnabled,
         });
     }
 
@@ -392,6 +452,21 @@ routerAdd("GET", "/api/couple/me", (e) => {
         const partnerId = userAId === auth.id ? userBId : userAId;
         try {
             partnerRecord = $app.findRecordById("users", partnerId);
+            if (partnerRecord && !partnerRecord.getBool("is_bot")) {
+                const pStatus = sponsorHelper.getSponsorStatusByEmail($app, partnerRecord.getString("email"));
+                const pCurrentBadges = sponsorHelper.parseBadgeList(partnerRecord.getString("badge_text"));
+                let pMissingBadge = false;
+                for (let i = 0; i < pStatus.badges.length; i++) {
+                    if (pCurrentBadges.indexOf(pStatus.badges[i]) === -1) {
+                        pMissingBadge = true;
+                        break;
+                    }
+                }
+                if ((!partnerRecord.getBool("is_pro") && pStatus.isPro) || pMissingBadge) {
+                    sponsorHelper.syncUserProByEmail($app, partnerRecord.getString("email"));
+                    partnerRecord = $app.findRecordById("users", partnerId);
+                }
+            }
         } catch (_) {
             partnerRecord = null;
         }
@@ -401,6 +476,12 @@ routerAdd("GET", "/api/couple/me", (e) => {
         paired: paired,
         couple: serializeCouple(coupleRecord),
         partner: serializePartner(partnerRecord),
+        self_is_pro: selfIsPro,
+        self_badge_text: selfBadgeText,
+        self_equipped_badge: selfEquippedBadge,
+        self_pro_badge_style: selfProBadgeStyle,
+        self_created: selfCreated,
+        trial_notice_enabled: trialNoticeEnabled,
     });
 }, $apis.requireAuth());
 
@@ -428,6 +509,9 @@ routerAdd("POST", "/api/couple/start-date", (e) => {
         coupleRecord.set("start_date", startDate);
         $app.save(coupleRecord);
 
+        const { seedInitialMilestonesIfNeeded } = require(`${__hooks}/milestone_helper.js`);
+        seedInitialMilestonesIfNeeded($app, coupleRecord);
+
         return e.json(200, {
             couple: {
                 id: coupleRecord.id,
@@ -440,6 +524,7 @@ routerAdd("POST", "/api/couple/start-date", (e) => {
                 custom_moods: (() => { try { return JSON.parse(coupleRecord.getString("custom_moods") || "[]") || []; } catch (_) { return []; } })(),
                 diary_mood_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_mood_tags") || "[]") || []; } catch (_) { return []; } })(),
                 diary_weather_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_weather_tags") || "[]") || []; } catch (_) { return []; } })(),
+                bucket_categories: (() => { try { return JSON.parse(coupleRecord.getString("bucket_categories") || "[]") || []; } catch (_) { return []; } })(),
             },
         });
     } catch (err) {
@@ -481,6 +566,7 @@ routerAdd("POST", "/api/couple/home-title", (e) => {
                 custom_moods: (() => { try { return JSON.parse(coupleRecord.getString("custom_moods") || "[]") || []; } catch (_) { return []; } })(),
                 diary_mood_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_mood_tags") || "[]") || []; } catch (_) { return []; } })(),
                 diary_weather_tags: (() => { try { return JSON.parse(coupleRecord.getString("diary_weather_tags") || "[]") || []; } catch (_) { return []; } })(),
+                bucket_categories: (() => { try { return JSON.parse(coupleRecord.getString("bucket_categories") || "[]") || []; } catch (_) { return []; } })(),
             },
         });
     } catch (err) {
@@ -546,6 +632,23 @@ routerAdd("POST", "/api/couple/custom-tags", (e) => {
             coupleRecord.set("diary_weather_tags", cleanedWeathers);
         }
 
+        if (Array.isArray(body.bucket_categories)) {
+            const seenKeys = {};
+            const cleanedBucketCats = body.bucket_categories
+                .slice(0, 12)
+                .map((item, idx) => ({
+                    key: String((item && item.key) || ("cat_" + (idx + 1))).trim().slice(0, 24),
+                    emoji: String((item && item.emoji) || "✨").trim().slice(0, 8) || "✨",
+                    label: String((item && item.label) || "").trim().slice(0, 12),
+                }))
+                .filter((item) => {
+                    if (!item.key || !item.label || seenKeys[item.key]) return false;
+                    seenKeys[item.key] = true;
+                    return true;
+                });
+            coupleRecord.set("bucket_categories", cleanedBucketCats);
+        }
+
         $app.save(coupleRecord);
 
         return e.json(200, {
@@ -560,6 +663,7 @@ routerAdd("POST", "/api/couple/custom-tags", (e) => {
                 custom_moods: parseJsonArray(coupleRecord, "custom_moods"),
                 diary_mood_tags: parseJsonArray(coupleRecord, "diary_mood_tags"),
                 diary_weather_tags: parseJsonArray(coupleRecord, "diary_weather_tags"),
+                bucket_categories: parseJsonArray(coupleRecord, "bucket_categories"),
             },
         });
     } catch (err) {
@@ -682,6 +786,7 @@ routerAdd("POST", "/api/couple/pair-bot", (e) => {
             custom_moods: parseJsonArray("custom_moods"),
             diary_mood_tags: parseJsonArray("diary_mood_tags"),
             diary_weather_tags: parseJsonArray("diary_weather_tags"),
+            bucket_categories: parseJsonArray("bucket_categories"),
         };
     }
 
@@ -695,6 +800,10 @@ routerAdd("POST", "/api/couple/pair-bot", (e) => {
             birthday: record.getString("birthday"),
             birthday_lunar: record.getBool("birthday_lunar"),
             is_bot: true,
+            is_pro: record.getBool("is_pro"),
+            badge_text: String(record.getString("badge_text") || "").trim(),
+            equipped_badge: String(record.getString("equipped_badge") || "").trim(),
+            pro_badge_style: String(record.getString("pro_badge_style") || "").trim(),
         };
     }
 
@@ -801,6 +910,9 @@ routerAdd("POST", "/api/couple/pair-bot", (e) => {
                 botUser.set("couple", targetCouple.id);
                 txApp.save(botUser);
 
+                const { seedInitialMilestonesIfNeeded } = require(`${__hooks}/milestone_helper.js`);
+                seedInitialMilestonesIfNeeded(txApp, targetCouple);
+
                 resultPayload = {
                     paired: true,
                     restored: true,
@@ -843,6 +955,9 @@ routerAdd("POST", "/api/couple/pair-bot", (e) => {
 
             botUser.set("couple", targetCouple.id);
             txApp.save(botUser);
+
+            const { seedInitialMilestonesIfNeeded } = require(`${__hooks}/milestone_helper.js`);
+            seedInitialMilestonesIfNeeded(txApp, targetCouple);
 
             resultPayload = {
                 paired: true,
@@ -915,6 +1030,10 @@ routerAdd("POST", "/api/couple/update-bot", (e) => {
                 birthday: botUser.getString("birthday"),
                 birthday_lunar: botUser.getBool("birthday_lunar"),
                 is_bot: botUser.getBool("is_bot"),
+                is_pro: botUser.getBool("is_pro"),
+                badge_text: String(botUser.getString("badge_text") || "").trim(),
+                equipped_badge: String(botUser.getString("equipped_badge") || "").trim(),
+                pro_badge_style: String(botUser.getString("pro_badge_style") || "").trim(),
             },
         });
     } catch (err) {

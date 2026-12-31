@@ -8,28 +8,28 @@ import {
   createChoreLog,
   createChoreTemplate,
   createReward,
-  createTodo,
   deleteChoreTemplate,
-  deleteTodo,
   fulfillCoupon,
   listChoreLogs,
   listChoreTemplates,
   listCoupons,
   listPointsLedger,
   listRewards,
-  listTodos,
   redeemReward,
   seedDefaultChores,
   seedDefaultRewards,
   updateReward,
-  updateTodo,
   useCoupon,
   withdrawChoreLog,
 } from '@/api/house'
 import { uploadImage } from '@/api/upload'
+import AppBackgroundLayer from '@/components/AppBackgroundLayer.vue'
+import CustomTabBar from '@/components/CustomTabBar.vue'
 import EmojiPickerModal, { type EmojiCategoryKey } from '@/components/EmojiPickerModal.vue'
-import UnpairedGateCard from '@/components/UnpairedGateCard.vue'
+import PreviewBanner from '@/components/PreviewBanner.vue'
+import { useI18n } from '@/composables/useI18n'
 import { useAuthStore } from '@/stores/auth'
+import { useRemoteConfigStore } from '@/stores/remoteConfig'
 import { useThemeStore } from '@/stores/theme'
 import type {
   ChoreLogRecord,
@@ -37,38 +37,37 @@ import type {
   CouponRecord,
   PointsLedgerRecord,
   RewardRecord,
-  TodoRecord,
 } from '@/types/api'
-import { formatDateOnly } from '@/utils/date'
+import { formatUtcToLocalDate, formatUtcToLocalDateTime } from '@/utils/date'
 import { ensurePageAccess } from '@/utils/guard'
+import {
+  DEMO_PARTNER_ID,
+  DEMO_SELF_ID,
+  getDemoChoreLogs,
+  getDemoChoreTemplates,
+  getDemoCoupons,
+  getDemoPointsLedger,
+  getDemoRewards,
+  promptLoginOrPair,
+} from '@/utils/guestDemo'
 
 const authStore = useAuthStore()
+const remoteConfigStore = useRemoteConfigStore()
 const themeStore = useThemeStore()
+const { t, applyNavTitle } = useI18n()
 
 const activeTab = ref(0)
 const refreshing = ref(false)
 
-const todos = ref<TodoRecord[]>([])
 const choreTemplates = ref<ChoreTemplateRecord[]>([])
 const choreLogs = ref<ChoreLogRecord[]>([])
 const ledger = ref<PointsLedgerRecord[]>([])
 const rewards = ref<RewardRecord[]>([])
 const coupons = ref<CouponRecord[]>([])
 
-const todoSearch = ref('')
 const choreSearch = ref('')
 const rewardSearch = ref('')
 const couponSearch = ref('')
-const doneCollapsed = ref(false)
-
-// 待办弹窗
-const showTodoModal = ref(false)
-const editingTodo = ref<TodoRecord | null>(null)
-const todoTitle = ref('')
-const todoAssignee = ref('')
-const todoDue = ref('')
-const todoChoreId = ref('')
-const savingTodo = ref(false)
 
 // 家务模板弹窗
 const showChoreModal = ref(false)
@@ -121,10 +120,15 @@ const fulfillAction = ref<'fulfill' | 'return'>('fulfill')
 const fulfillNote = ref('')
 const submittingFulfill = ref(false)
 
-const todayStr = computed(() => formatDateOnly(new Date()))
+const effectiveSelfId = computed(() =>
+  authStore.isPaired ? authStore.user?.id || '' : DEMO_SELF_ID
+)
+const effectivePartnerId = computed(() =>
+  authStore.isPaired ? authStore.partner?.id || '' : DEMO_PARTNER_ID
+)
 
 const myBalance = computed(() => {
-  const myId = authStore.user?.id
+  const myId = effectiveSelfId.value
   if (!myId) return 0
   return ledger.value
     .filter((item) => item.user === myId)
@@ -132,7 +136,7 @@ const myBalance = computed(() => {
 })
 
 const partnerBalance = computed(() => {
-  const partnerId = authStore.partner?.id
+  const partnerId = effectivePartnerId.value
   if (!partnerId) return 0
   return ledger.value
     .filter((item) => item.user === partnerId)
@@ -140,45 +144,19 @@ const partnerBalance = computed(() => {
 })
 
 const performerOptions = computed(() => [
-  { id: authStore.partner?.id || '', label: authStore.partner?.nickname || 'TA' },
-  { id: authStore.user?.id || '', label: authStore.user?.nickname || '我' },
-  { id: '', label: '双方均可' },
+  { id: authStore.partner?.id || '', label: authStore.partner?.nickname || t('common.ta') },
+  { id: authStore.user?.id || '', label: authStore.user?.nickname || t('common.me') },
+  { id: '', label: t('common.both') },
 ])
 
 function getUserName(userId: string): string {
-  if (!userId) return '双方'
-  if (userId === authStore.user?.id) return authStore.user?.nickname || '我'
-  if (userId === authStore.partner?.id) return authStore.partner?.nickname || 'TA'
-  return 'TA'
+  if (!userId) return t('common.both')
+  if (userId === DEMO_SELF_ID) return t('common.me')
+  if (userId === DEMO_PARTNER_ID) return t('common.ta')
+  if (userId === authStore.user?.id) return authStore.user?.nickname || t('common.me')
+  if (userId === authStore.partner?.id) return authStore.partner?.nickname || t('common.ta')
+  return t('common.ta')
 }
-
-const choreTemplateMap = computed(() => {
-  const map = new Map<string, ChoreTemplateRecord>()
-  for (const t of choreTemplates.value) {
-    map.set(t.id, t)
-  }
-  return map
-})
-
-const filteredPendingTodos = computed(() => {
-  const kw = todoSearch.value.trim().toLowerCase()
-  return todos.value.filter((t) => {
-    if (t.done) return false
-    if (!kw) return true
-    const choreNameStr = t.chore_template ? choreTemplateMap.value.get(t.chore_template)?.name || '' : ''
-    return `${t.title} ${t.due} ${choreNameStr}`.toLowerCase().includes(kw)
-  })
-})
-
-const filteredDoneTodos = computed(() => {
-  const kw = todoSearch.value.trim().toLowerCase()
-  return todos.value.filter((t) => {
-    if (!t.done) return false
-    if (!kw) return true
-    const choreNameStr = t.chore_template ? choreTemplateMap.value.get(t.chore_template)?.name || '' : ''
-    return `${t.title} ${t.due} ${choreNameStr}`.toLowerCase().includes(kw)
-  })
-})
 
 const filteredChoreTemplates = computed(() => {
   const kw = choreSearch.value.trim().toLowerCase()
@@ -204,7 +182,7 @@ const filteredRewards = computed(() => {
 })
 
 const pendingFulfillCoupons = computed(() => {
-  const myId = authStore.user?.id
+  const myId = effectiveSelfId.value
   const kw = couponSearch.value.trim().toLowerCase()
   return coupons.value.filter((c) => {
     if (c.status !== 'requested' || c.owner === myId) return false
@@ -214,7 +192,7 @@ const pendingFulfillCoupons = computed(() => {
 })
 
 const myCoupons = computed(() => {
-  const myId = authStore.user?.id
+  const myId = effectiveSelfId.value
   const kw = couponSearch.value.trim().toLowerCase()
   return coupons.value.filter((c) => {
     if (c.owner !== myId) return false
@@ -223,34 +201,30 @@ const myCoupons = computed(() => {
   })
 })
 
-const chorePickerRange = computed(() => [
-  '不关联家务',
-  ...choreTemplates.value.map((t) => `${t.icon || '🏠'} ${t.name} (+${t.points}分)`),
-])
-
-const selectedChoreIndex = computed(() => {
-  if (!todoChoreId.value) return 0
-  const idx = choreTemplates.value.findIndex((t) => t.id === todoChoreId.value)
-  return idx >= 0 ? idx + 1 : 0
-})
-
-const assigneeOptions = computed(() => [
-  { id: '', label: '不指定' },
-  { id: authStore.user?.id || '', label: authStore.user?.nickname || '我' },
-  { id: authStore.partner?.id || '', label: authStore.partner?.nickname || 'TA' },
-])
+function promptPreviewAction() {
+  promptLoginOrPair({
+    isLoggedIn: authStore.isLoggedIn,
+    primaryColor: themeStore.activePalette.primaryDark,
+    t,
+  })
+}
 
 async function loadAllHouseData() {
-  if (!authStore.isPaired) return
-  const [tRes, ctRes, clRes, lRes, rRes, cRes] = await Promise.allSettled([
-    listTodos(),
+  if (!authStore.isPaired) {
+    choreTemplates.value = getDemoChoreTemplates()
+    choreLogs.value = getDemoChoreLogs()
+    ledger.value = getDemoPointsLedger()
+    rewards.value = getDemoRewards()
+    coupons.value = getDemoCoupons()
+    return
+  }
+  const [ctRes, clRes, lRes, rRes, cRes] = await Promise.allSettled([
     listChoreTemplates(),
     listChoreLogs(),
     listPointsLedger(),
     listRewards(),
     listCoupons(),
   ])
-  if (tRes.status === 'fulfilled') todos.value = tRes.value.items || []
   if (ctRes.status === 'fulfilled') choreTemplates.value = ctRes.value.items || []
   if (clRes.status === 'fulfilled') choreLogs.value = clRes.value.items || []
   if (lRes.status === 'fulfilled') ledger.value = lRes.value.items || []
@@ -258,12 +232,16 @@ async function loadAllHouseData() {
   if (cRes.status === 'fulfilled') coupons.value = cRes.value.items || []
 }
 
-onShow(() => {
-  const allowed = ensurePageAccess()
-  if (!allowed) return
-  if (authStore.isPaired) {
-    loadAllHouseData()
+onShow(async () => {
+  uni.hideTabBar({ animation: false, fail: () => {} })
+  await remoteConfigStore.fetchPublicConfig()
+  if (!remoteConfigStore.showHouse) {
+    uni.switchTab({ url: remoteConfigStore.defaultTabUrl })
+    return
   }
+  applyNavTitle('nav.house')
+  ensurePageAccess({ allowUnpaired: true })
+  loadAllHouseData()
 })
 
 async function handleRefresh() {
@@ -271,7 +249,7 @@ async function handleRefresh() {
   refreshing.value = true
   try {
     await loadAllHouseData()
-    uni.showToast({ title: '已刷新', icon: 'none' })
+    uni.showToast({ title: t('common.refreshed'), icon: 'none' })
   } finally {
     refreshing.value = false
   }
@@ -284,150 +262,12 @@ function onSwiperChange(e: unknown) {
   }
 }
 
-// --- 待办交互 ---
-function isOverdue(t: TodoRecord): boolean {
-  return Boolean(!t.done && t.due && t.due < todayStr.value)
-}
-
-function openCreateTodo() {
-  editingTodo.value = null
-  todoTitle.value = ''
-  todoAssignee.value = authStore.user?.id || ''
-  todoDue.value = todayStr.value
-  todoChoreId.value = ''
-  showTodoModal.value = true
-}
-
-function openEditTodo(t: TodoRecord) {
-  editingTodo.value = t
-  todoTitle.value = t.title
-  todoAssignee.value = t.assignee || ''
-  todoDue.value = t.due || ''
-  todoChoreId.value = t.chore_template || ''
-  showTodoModal.value = true
-}
-
-function onTodoDueChange(e: unknown) {
-  const detail = (e as { detail?: { value?: string } })?.detail
-  if (detail?.value) todoDue.value = String(detail.value)
-}
-
-function onTodoChoreChange(e: unknown) {
-  const detail = (e as { detail?: { value?: number | string } })?.detail
-  const idx = Number(detail?.value) || 0
-  todoChoreId.value = idx === 0 ? '' : choreTemplates.value[idx - 1]?.id || ''
-}
-
-async function handleSaveTodo() {
-  if (savingTodo.value) return
-  const title = todoTitle.value.trim()
-  if (!title) {
-    uni.showToast({ title: '请输入待办标题', icon: 'none' })
-    return
-  }
-  const coupleId = authStore.couple?.id
-  if (!coupleId) return
-
-  savingTodo.value = true
-  try {
-    const check = await msgSecCheck(title, 2)
-    if (!check.passed) {
-      uni.showToast({ title: '待办内容包含违规词汇', icon: 'none' })
-      return
-    }
-    if (editingTodo.value?.id) {
-      await updateTodo(editingTodo.value.id, {
-        title,
-        assignee: todoAssignee.value,
-        due: todoDue.value,
-        chore_template: todoChoreId.value,
-      })
-      uni.showToast({ title: '待办已更新', icon: 'success' })
-    } else {
-      await createTodo({
-        couple: coupleId,
-        title,
-        assignee: todoAssignee.value,
-        due: todoDue.value,
-        chore_template: todoChoreId.value,
-      })
-      uni.showToast({ title: '已添加待办', icon: 'success' })
-    }
-    showTodoModal.value = false
-    await loadAllHouseData()
-  } catch (err) {
-    const message = err instanceof Error ? err.message : '保存失败'
-    uni.showToast({ title: message, icon: 'none' })
-  } finally {
-    savingTodo.value = false
-  }
-}
-
-async function toggleTodoDone(t: TodoRecord) {
-  const nextDone = !t.done
-  const myId = authStore.user?.id || ''
-  const coupleId = authStore.couple?.id || ''
-  try {
-    await updateTodo(t.id, {
-      done: nextDone,
-      done_by: nextDone ? myId : '',
-    })
-    if (nextDone && t.chore_template && coupleId && myId) {
-      const tpl = choreTemplateMap.value.get(t.chore_template)
-      if (tpl) {
-        await createChoreLog({
-          couple: coupleId,
-          user: myId,
-          template: tpl.id,
-          template_name: tpl.name,
-          points: tpl.points,
-          note: `完成待办「${t.title}」`,
-        })
-      }
-    }
-    await loadAllHouseData()
-  } catch (err) {
-    const message = err instanceof Error ? err.message : '更新状态失败'
-    uni.showToast({ title: message, icon: 'none' })
-  }
-}
-
-function handleDeleteTodo(t: TodoRecord) {
-  uni.showModal({
-    title: '删除待办',
-    content: `确定删除「${t.title}」吗？`,
-    confirmColor: themeStore.activePalette.primaryDark,
-    success: async (res) => {
-      if (!res.confirm) return
-      try {
-        await deleteTodo(t.id)
-        todos.value = todos.value.filter((item) => item.id !== t.id)
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '删除失败'
-        uni.showToast({ title: message, icon: 'none' })
-      }
-    },
-  })
-}
-
-function handleClearDoneTodos() {
-  const doneList = todos.value.filter((t) => t.done)
-  if (doneList.length === 0) return
-  uni.showModal({
-    title: '清空已完成待办',
-    content: `确定清空全部 ${doneList.length} 条已完成待办吗？`,
-    confirmColor: themeStore.activePalette.primaryDark,
-    success: async (res) => {
-      if (!res.confirm) return
-      await Promise.allSettled(doneList.map((t) => deleteTodo(t.id)))
-      await loadAllHouseData()
-      uni.showToast({ title: '已清空', icon: 'success' })
-    },
-  })
-}
-
 // --- 家务交互 ---
 function openCreateChore() {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   choreIcon.value = '🏠'
   choreName.value = ''
   chorePoints.value = '10'
@@ -440,7 +280,7 @@ async function handleSaveChore() {
   const points = Math.max(1, parseInt(chorePoints.value, 10) || 10)
   const coupleId = authStore.couple?.id
   if (!name || !coupleId) {
-    uni.showToast({ title: '请输入家务名称', icon: 'none' })
+    uni.showToast({ title: t('house.choreNamePlaceholder'), icon: 'none' })
     return
   }
   savingChore.value = true
@@ -453,27 +293,31 @@ async function handleSaveChore() {
     })
     showChoreModal.value = false
     await loadAllHouseData()
-    uni.showToast({ title: '已添加家务项目', icon: 'success' })
+    uni.showToast({ title: t('common.save'), icon: 'success' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '添加失败'
+    const message = err instanceof Error ? err.message : t('common.saveFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     savingChore.value = false
   }
 }
 
-function handleDeleteChoreTemplate(t: ChoreTemplateRecord) {
+function handleDeleteChoreTemplate(tpl: ChoreTemplateRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   uni.showModal({
-    title: '删除家务项目',
-    content: `确定删除「${t.name}」吗？历史打卡记录不受影响。`,
+    title: t('common.delete'),
+    content: `${tpl.name}`,
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
       try {
-        await deleteChoreTemplate(t.id)
-        choreTemplates.value = choreTemplates.value.filter((item) => item.id !== t.id)
+        await deleteChoreTemplate(tpl.id)
+        choreTemplates.value = choreTemplates.value.filter((item) => item.id !== tpl.id)
       } catch (err) {
-        const message = err instanceof Error ? err.message : '删除失败'
+        const message = err instanceof Error ? err.message : t('common.deleteFailed')
         uni.showToast({ title: message, icon: 'none' })
       }
     },
@@ -481,6 +325,10 @@ function handleDeleteChoreTemplate(t: ChoreTemplateRecord) {
 }
 
 function openCheckin(t: ChoreTemplateRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   checkinTemplate.value = t
   checkinNote.value = ''
   checkinPhoto.value = ''
@@ -500,7 +348,7 @@ function chooseCheckinPhoto() {
         const uploaded = await uploadImage(path)
         checkinPhoto.value = uploaded.publicUrl
       } catch (err) {
-        const message = err instanceof Error ? err.message : '上传图片失败'
+        const message = err instanceof Error ? err.message : t('common.opFailed')
         uni.showToast({ title: message, icon: 'none' })
       } finally {
         uploadingPhoto.value = false
@@ -529,9 +377,9 @@ async function handleSubmitCheckin() {
     })
     showCheckinModal.value = false
     await loadAllHouseData()
-    uni.showToast({ title: '已提交打卡，等待 TA 确认', icon: 'success' })
+    uni.showToast({ title: t('house.chorePending'), icon: 'success' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '打卡失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     submittingCheckin.value = false
@@ -540,17 +388,17 @@ async function handleSubmitCheckin() {
 
 async function handleWithdrawLog(log: ChoreLogRecord) {
   uni.showModal({
-    title: '撤回打卡',
-    content: `确定撤回「${log.template_name}」这条打卡吗？`,
+    title: t('house.choreWithdraw'),
+    content: `${log.template_name}`,
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
       try {
         await withdrawChoreLog(log.id)
         await loadAllHouseData()
-        uni.showToast({ title: '已撤回', icon: 'success' })
+        uni.showToast({ title: t('house.choreWithdraw'), icon: 'success' })
       } catch (err) {
-        const message = err instanceof Error ? err.message : '撤回失败'
+        const message = err instanceof Error ? err.message : t('common.opFailed')
         uni.showToast({ title: message, icon: 'none' })
       }
     },
@@ -558,6 +406,10 @@ async function handleWithdrawLog(log: ChoreLogRecord) {
 }
 
 function openConfirmLog(log: ChoreLogRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   confirmTargetLog.value = log
   confirmBonus.value = 0
   showConfirmLogModal.value = true
@@ -570,9 +422,9 @@ async function handleConfirmLogAction(action: 'confirm' | 'reject') {
     await confirmChoreLog(confirmTargetLog.value.id, action, confirmBonus.value)
     showConfirmLogModal.value = false
     await loadAllHouseData()
-    uni.showToast({ title: action === 'confirm' ? '已确认入账' : '已驳回', icon: 'success' })
+    uni.showToast({ title: action === 'confirm' ? t('house.choreConfirmed') : t('common.confirm'), icon: 'success' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '操作失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     confirmingLog.value = false
@@ -595,14 +447,18 @@ function onEmojiPicked(emoji: string) {
 }
 
 async function handleSeedDefaultChores() {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   if (seedingChores.value || !authStore.couple?.id) return
   seedingChores.value = true
   try {
     await seedDefaultChores(authStore.couple.id)
     await loadAllHouseData()
-    uni.showToast({ title: '已导入 6 项默认家务', icon: 'success' })
+    uni.showToast({ title: t('common.save'), icon: 'success' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '导入失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     seedingChores.value = false
@@ -610,14 +466,18 @@ async function handleSeedDefaultChores() {
 }
 
 async function handleSeedDefaultRewards() {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   if (seedingRewards.value || !authStore.couple?.id) return
   seedingRewards.value = true
   try {
     await seedDefaultRewards(authStore.couple.id, authStore.partner?.id || '')
     await loadAllHouseData()
-    uni.showToast({ title: '已导入 4 项默认商品', icon: 'success' })
+    uni.showToast({ title: t('common.save'), icon: 'success' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '导入失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     seedingRewards.value = false
@@ -625,6 +485,10 @@ async function handleSeedDefaultRewards() {
 }
 
 function openCreateReward() {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   rewardIcon.value = '🎁'
   rewardName.value = ''
   rewardCost.value = '30'
@@ -640,7 +504,7 @@ async function handleSaveReward() {
   const validDays = Math.max(0, parseInt(rewardValidDays.value, 10) || 30)
   const coupleId = authStore.couple?.id
   if (!name || !coupleId) {
-    uni.showToast({ title: '请输入奖励名称', icon: 'none' })
+    uni.showToast({ title: t('house.rewardNamePlaceholder'), icon: 'none' })
     return
   }
   savingReward.value = true
@@ -655,9 +519,9 @@ async function handleSaveReward() {
     })
     showRewardModal.value = false
     await loadAllHouseData()
-    uni.showToast({ title: '已上架奖励', icon: 'success' })
+    uni.showToast({ title: t('common.save'), icon: 'success' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '保存失败'
+    const message = err instanceof Error ? err.message : t('common.saveFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     savingReward.value = false
@@ -665,22 +529,26 @@ async function handleSaveReward() {
 }
 
 function handleRedeem(r: RewardRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   if (myBalance.value < r.cost) {
-    uni.showToast({ title: `积分不足（还差 ${r.cost - myBalance.value} 分）`, icon: 'none' })
+    uni.showToast({ title: t('common.opFailed'), icon: 'none' })
     return
   }
   uni.showModal({
-    title: '兑换奖励',
-    content: `确认消耗 ${r.cost} 积分兑换「${r.name}」吗？`,
+    title: t('house.redeemBtn', { cost: r.cost }),
+    content: `${r.name}`,
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
       try {
         await redeemReward(r.id)
         await loadAllHouseData()
-        uni.showToast({ title: '兑换成功，已放入券包', icon: 'success' })
+        uni.showToast({ title: t('common.save'), icon: 'success' })
       } catch (err) {
-        const message = err instanceof Error ? err.message : '兑换失败'
+        const message = err instanceof Error ? err.message : t('common.opFailed')
         uni.showToast({ title: message, icon: 'none' })
       }
     },
@@ -688,18 +556,22 @@ function handleRedeem(r: RewardRecord) {
 }
 
 function handleArchiveReward(r: RewardRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   uni.showModal({
-    title: '下架奖励',
-    content: `确定下架「${r.name}」吗？`,
+    title: t('house.offShelfTitle'),
+    content: t('house.offShelfConfirm', { name: r.name }),
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
       try {
         await updateReward(r.id, { active: false })
         rewards.value = rewards.value.filter((item) => item.id !== r.id)
-        uni.showToast({ title: '已下架', icon: 'none' })
+        uni.showToast({ title: t('house.offShelf'), icon: 'none' })
       } catch (err) {
-        const message = err instanceof Error ? err.message : '下架失败'
+        const message = err instanceof Error ? err.message : t('common.opFailed')
         uni.showToast({ title: message, icon: 'none' })
       }
     },
@@ -708,6 +580,10 @@ function handleArchiveReward(r: RewardRecord) {
 
 // --- 券包交互 ---
 function openUseCouponModal(c: CouponRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   useTargetCoupon.value = c
   useCouponNote.value = ''
   showUseCouponModal.value = true
@@ -720,9 +596,9 @@ async function handleSubmitUseCoupon() {
     await useCoupon(useTargetCoupon.value.id, useCouponNote.value.trim())
     showUseCouponModal.value = false
     await loadAllHouseData()
-    uni.showToast({ title: '已发起使用，等待 TA 兑现', icon: 'success' })
+    uni.showToast({ title: t('house.couponWaiting'), icon: 'success' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '使用失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     submittingUse.value = false
@@ -730,17 +606,25 @@ async function handleSubmitUseCoupon() {
 }
 
 async function handleCancelCoupon(c: CouponRecord) {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   try {
     await cancelCouponUse(c.id)
     await loadAllHouseData()
-    uni.showToast({ title: '已撤回使用请求', icon: 'none' })
+    uni.showToast({ title: t('house.choreWithdraw'), icon: 'none' })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '撤回失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   }
 }
 
 function openFulfillModal(c: CouponRecord, action: 'fulfill' | 'return') {
+  if (!authStore.isPaired) {
+    promptPreviewAction()
+    return
+  }
   fulfillTargetCoupon.value = c
   fulfillAction.value = action
   fulfillNote.value = ''
@@ -759,11 +643,11 @@ async function handleSubmitFulfill() {
     showFulfillModal.value = false
     await loadAllHouseData()
     uni.showToast({
-      title: fulfillAction.value === 'fulfill' ? '已确认兑现' : '已退回对方券包',
+      title: fulfillAction.value === 'fulfill' ? t('house.couponConfirm') : t('house.couponDefer'),
       icon: 'success',
     })
   } catch (err) {
-    const message = err instanceof Error ? err.message : '操作失败'
+    const message = err instanceof Error ? err.message : t('common.opFailed')
     uni.showToast({ title: message, icon: 'none' })
   } finally {
     submittingFulfill.value = false
@@ -771,35 +655,39 @@ async function handleSubmitFulfill() {
 }
 
 function handleFabTap() {
-  if (activeTab.value === 0) openCreateTodo()
-  else if (activeTab.value === 1) openCreateChore()
-  else if (activeTab.value === 2) openCreateReward()
+  if (activeTab.value === 0) openCreateChore()
+  else if (activeTab.value === 1) openCreateReward()
 }
 </script>
 
 <template>
-  <view class="house-root" :style="themeStore.themeStyleVars">
-    <view v-if="!authStore.isPaired" class="er-page">
-      <UnpairedGateCard />
-    </view>
-
-    <view v-else class="house-shell">
+  <view
+    class="house-root"
+    :class="{ 'er-liquid-glass': themeStore.liquidGlass.enabled }"
+    :style="themeStore.themeStyleVars"
+  >
+    <AppBackgroundLayer />
+    <view class="house-shell">
       <!-- 1. 顶栏 -->
       <view class="top-bar">
-        <text class="top-title">家</text>
+        <text class="top-title">{{ t('house.title') }}</text>
         <view class="top-right">
           <view class="points-pill" @click="showLedgerModal = true">
-            <text class="points-text">✪ {{ myBalance }} 分</text>
+            <text class="points-text">{{ t('house.pointsBadge', { n: myBalance }) }}</text>
           </view>
           <text class="refresh-btn" @click="handleRefresh">{{ refreshing ? '…' : '↻' }}</text>
         </view>
       </view>
 
-      <!-- 2. 四合一 Tab 栏 -->
+      <view v-if="!authStore.isPaired" style="padding: 0 36rpx 12rpx;">
+        <PreviewBanner />
+      </view>
+
+      <!-- 2. 三合一 Tab 栏（家务 / 商店 / 券包） -->
       <view class="tab-bar">
         <view
-          v-for="(label, idx) in ['待办', '家务', '商店', '券包']"
-          :key="label"
+          v-for="(label, idx) in [t('house.tabChore'), t('house.tabShop'), t('house.tabCoupon')]"
+          :key="idx"
           class="tab-item"
           :class="{ active: activeTab === idx }"
           @click="activeTab = idx"
@@ -809,80 +697,9 @@ function handleFabTap() {
         </view>
       </view>
 
-      <!-- 3. 左右滑动四屏内容 -->
+      <!-- 3. 左右滑动三屏内容 -->
       <swiper class="house-swiper" :current="activeTab" @change="onSwiperChange">
-        <!-- Tab 0: 待办 -->
-        <swiper-item>
-          <scroll-view scroll-y class="tab-scroll">
-            <view class="tab-inner">
-              <view class="search-box">
-                <text class="search-icon">🔍</text>
-                <input
-                  v-model="todoSearch"
-                  class="search-input"
-                  type="text"
-                  placeholder="搜索待办标题、截止日期、关联家务..."
-                />
-              </view>
-
-              <text class="sec-title">待完成 ({{ filteredPendingTodos.length }})</text>
-
-              <view v-if="filteredPendingTodos.length === 0" class="er-card empty-card">
-                <text class="empty-text">暂无待完成事项</text>
-              </view>
-
-              <view v-else class="card-stack">
-                <view
-                  v-for="t in filteredPendingTodos"
-                  :key="t.id"
-                  class="er-card todo-card"
-                >
-                  <view class="check-circle" @click="toggleTodoDone(t)" />
-                  <view class="todo-main" @click="openEditTodo(t)">
-                    <view class="todo-title-line">
-                      <text class="todo-title">{{ t.title }}</text>
-                      <text v-if="isOverdue(t)" class="overdue-badge">已过期</text>
-                    </view>
-                    <text class="todo-meta">
-                      {{ [t.assignee ? `负责：${getUserName(t.assignee)}` : '', t.due ? `截止：${t.due}` : ''].filter(Boolean).join(' · ') || '点击编辑' }}
-                    </text>
-                  </view>
-                  <text class="trash-btn" @click="handleDeleteTodo(t)">🗑</text>
-                </view>
-              </view>
-
-              <view v-if="filteredDoneTodos.length > 0" class="done-head">
-                <view class="done-toggle" @click="doneCollapsed = !doneCollapsed">
-                  <text class="sec-title muted">
-                    已完成 ({{ filteredDoneTodos.length }}) {{ doneCollapsed ? '⌄' : '⌃' }}
-                  </text>
-                </view>
-                <text class="clear-done-btn" @click="handleClearDoneTodos">清空已完成</text>
-              </view>
-
-              <view v-if="!doneCollapsed && filteredDoneTodos.length > 0" class="card-stack">
-                <view
-                  v-for="t in filteredDoneTodos"
-                  :key="t.id"
-                  class="er-card todo-card"
-                >
-                  <view class="check-circle checked" @click="toggleTodoDone(t)">
-                    <text class="check-mark">✓</text>
-                  </view>
-                  <view class="todo-main">
-                    <text class="todo-title done">{{ t.title }}</text>
-                    <text class="todo-meta">
-                      {{ [t.assignee ? `负责：${getUserName(t.assignee)}` : '', t.due ? `截止：${t.due}` : ''].filter(Boolean).join(' · ') }}
-                    </text>
-                  </view>
-                  <text class="trash-btn" @click="handleDeleteTodo(t)">🗑</text>
-                </view>
-              </view>
-            </view>
-          </scroll-view>
-        </swiper-item>
-
-        <!-- Tab 1: 家务 -->
+        <!-- Tab 0: 家务 -->
         <swiper-item>
           <scroll-view scroll-y class="tab-scroll">
             <view class="tab-inner">
@@ -892,15 +709,15 @@ function handleFabTap() {
                   v-model="choreSearch"
                   class="search-input"
                   type="text"
-                  placeholder="搜索家务项目或打卡记录..."
+                  :placeholder="t('house.searchPlaceholder')"
                 />
               </view>
 
-              <text class="sec-title">点一下快速打卡</text>
+              <text class="sec-title">{{ t('house.choreTemplateTitle') }}</text>
 
               <view v-if="filteredChoreTemplates.length === 0" class="er-card empty-card seed-card">
                 <text class="empty-text">
-                  {{ choreSearch.trim() ? '没有找到匹配的家务项目' : '还没有家务项目，可直接导入默认清单或点击 + 自定义' }}
+                  {{ choreSearch.trim() ? t('common.empty') : t('house.choreEmpty') }}
                 </text>
                 <wd-button
                   v-if="!choreSearch.trim()"
@@ -909,7 +726,7 @@ function handleFabTap() {
                   :loading="seedingChores"
                   @click="handleSeedDefaultChores"
                 >
-                  导入默认家务（6 项）
+                  {{ t('house.importDefaultChores') }}
                 </wd-button>
               </view>
 
@@ -922,39 +739,39 @@ function handleFabTap() {
                 >
                   <view class="tpl-left">
                     <text class="tpl-title">{{ tpl.icon || '🏠' }} {{ tpl.name }}</text>
-                    <text class="tpl-pts">+{{ tpl.points }} 分</text>
+                    <text class="tpl-pts">+{{ t('house.ptsUnit', { n: tpl.points }) }}</text>
                   </view>
                   <text class="trash-btn" @click.stop="handleDeleteChoreTemplate(tpl)">🗑</text>
                 </view>
               </view>
 
-              <text class="sec-title">最近打卡记录</text>
+              <text class="sec-title">{{ t('house.choreRecentTitle') }}</text>
 
               <view v-if="filteredChoreLogs.length === 0" class="er-card empty-card">
-                <text class="empty-text">还没有打卡记录</text>
+                <text class="empty-text">{{ t('house.choreNoLogs') }}</text>
               </view>
 
               <view v-else class="card-stack">
                 <view v-for="log in filteredChoreLogs" :key="log.id" class="er-card log-card">
                   <view class="log-left">
                     <text class="log-title">{{ getUserName(log.user) }} · {{ log.template_name }}</text>
-                    <text class="log-time">{{ (log.created || '').slice(0, 16).replace('T', ' ') }}</text>
+                    <text class="log-time">{{ formatUtcToLocalDateTime(log.created) }}</text>
                     <text v-if="log.note" class="log-note">{{ log.note }}</text>
                   </view>
 
                   <view class="log-right">
                     <template v-if="log.status === 'pending'">
                       <view v-if="log.user === authStore.user?.id" class="log-actions">
-                        <text class="status-muted">待确认</text>
-                        <text class="pill-action" @click="handleWithdrawLog(log)">撤回</text>
+                        <text class="status-muted">{{ t('house.chorePending') }}</text>
+                        <text class="pill-action" @click="handleWithdrawLog(log)">{{ t('house.choreWithdraw') }}</text>
                       </view>
                       <view v-else class="log-actions">
-                        <text class="pill-action primary" @click="openConfirmLog(log)">确认/驳回</text>
+                        <text class="pill-action primary" @click="openConfirmLog(log)">{{ t('house.choreConfirm') }}</text>
                       </view>
                     </template>
-                    <text v-else-if="log.status === 'rejected'" class="status-muted">已驳回</text>
+                    <text v-else-if="log.status === 'rejected'" class="status-muted">{{ t('common.cancel') }}</text>
                     <text v-else class="status-confirmed">
-                      {{ log.status === 'auto' ? '自动入账' : '已确认' }} +{{ log.points + (log.bonus || 0) }}
+                      {{ log.status === 'auto' ? t('house.choreAuto') : t('house.choreConfirmed') }} +{{ log.points + (log.bonus || 0) }}
                     </text>
                   </view>
                 </view>
@@ -973,13 +790,13 @@ function handleFabTap() {
                   v-model="rewardSearch"
                   class="search-input"
                   type="text"
-                  placeholder="搜索奖励名称..."
+                  :placeholder="t('house.searchPlaceholder')"
                 />
               </view>
 
               <view v-if="filteredRewards.length === 0" class="er-card empty-card seed-card">
                 <text class="empty-text">
-                  {{ rewardSearch.trim() ? '没有找到匹配的奖励商品' : '商店里还没有商品，可一键导入默认奖励或点击 + 上架' }}
+                  {{ rewardSearch.trim() ? t('common.empty') : t('house.shopEmpty') }}
                 </text>
                 <wd-button
                   v-if="!rewardSearch.trim()"
@@ -988,7 +805,7 @@ function handleFabTap() {
                   :loading="seedingRewards"
                   @click="handleSeedDefaultRewards"
                 >
-                  导入默认商品（4 项）
+                  {{ t('house.importDefaultRewards') }}
                 </wd-button>
               </view>
 
@@ -998,7 +815,7 @@ function handleFabTap() {
                   <view class="reward-mid">
                     <text class="reward-name">{{ r.name }}</text>
                     <text class="reward-sub">
-                      由 {{ getUserName(r.performer) }} 履行 · 有效期 {{ r.valid_days || '永久' }}{{ r.valid_days ? ' 天' : '' }}
+                      {{ t('house.rewardMeta', { name: getUserName(r.performer), valid: r.valid_days ? t('house.rewardValid', { n: r.valid_days }) : t('house.rewardForever') }) }}
                     </text>
                   </view>
                   <view class="reward-right">
@@ -1007,9 +824,9 @@ function handleFabTap() {
                       :class="{ disabled: myBalance < r.cost }"
                       @click="handleRedeem(r)"
                     >
-                      <text class="redeem-text">{{ r.cost }} 分兑换</text>
+                      <text class="redeem-text">{{ t('house.redeemBtn', { cost: r.cost }) }}</text>
                     </view>
-                    <text class="archive-link" @click="handleArchiveReward(r)">下架</text>
+                    <text class="archive-link" @click="handleArchiveReward(r)">{{ t('house.offShelf') }}</text>
                   </view>
                 </view>
               </view>
@@ -1027,33 +844,33 @@ function handleFabTap() {
                   v-model="couponSearch"
                   class="search-input"
                   type="text"
-                  placeholder="搜索券名或使用备注..."
+                  :placeholder="t('house.searchPlaceholder')"
                 />
               </view>
 
               <template v-if="pendingFulfillCoupons.length > 0">
-                <text class="sec-title">待我兑现 ({{ pendingFulfillCoupons.length }})</text>
+                <text class="sec-title">{{ t('house.couponConfirm') }} ({{ pendingFulfillCoupons.length }})</text>
                 <view class="card-stack">
                   <view v-for="c in pendingFulfillCoupons" :key="c.id" class="er-card coupon-card">
                     <text class="reward-icon">{{ c.reward_icon || '🎟️' }}</text>
                     <view class="reward-mid">
                       <text class="reward-name">{{ c.reward_name }}</text>
                       <text class="reward-sub">
-                        {{ getUserName(c.owner) }} 申请使用{{ c.use_note ? `：${c.use_note}` : '' }}
+                        {{ getUserName(c.owner) }}{{ c.use_note ? `: ${c.use_note}` : '' }}
                       </text>
                     </view>
                     <view class="coupon-btns">
-                      <text class="pill-action primary" @click="openFulfillModal(c, 'fulfill')">兑现</text>
-                      <text class="pill-action" @click="openFulfillModal(c, 'return')">退回</text>
+                      <text class="pill-action primary" @click="openFulfillModal(c, 'fulfill')">{{ t('house.couponConfirm') }}</text>
+                      <text class="pill-action" @click="openFulfillModal(c, 'return')">{{ t('house.couponDefer') }}</text>
                     </view>
                   </view>
                 </view>
               </template>
 
-              <text class="sec-title">我的券包 ({{ myCoupons.length }})</text>
+              <text class="sec-title">{{ t('house.couponTitle') }} ({{ myCoupons.length }})</text>
 
               <view v-if="myCoupons.length === 0" class="er-card empty-card">
-                <text class="empty-text">还没有兑换过券，去「商店」看看吧</text>
+                <text class="empty-text">{{ t('house.couponEmpty') }}</text>
               </view>
 
               <view v-else class="card-stack">
@@ -1063,22 +880,22 @@ function handleFabTap() {
                     <text class="reward-name">{{ c.reward_name }}</text>
                     <text class="reward-sub">
                       <template v-if="c.status === 'unused'">
-                        可使用 · {{ c.expires_at ? `有效期至 ${c.expires_at.slice(0, 10)}` : '长期有效' }}
+                        {{ c.expires_at ? formatUtcToLocalDate(c.expires_at) : t('house.rewardForever') }}
                       </template>
                       <template v-else-if="c.status === 'requested'">
-                        已申请使用，等待 TA 确认{{ c.use_note ? `（${c.use_note}）` : '' }}
+                        {{ t('house.couponWaiting') }}{{ c.use_note ? ` (${c.use_note})` : '' }}
                       </template>
                       <template v-else-if="c.status === 'fulfilled'">
-                        已兑现{{ c.reply_note ? ` · ${c.reply_note}` : '' }}
+                        {{ t('house.couponUsed') }}{{ c.reply_note ? ` · ${c.reply_note}` : '' }}
                       </template>
-                      <template v-else>已过期</template>
+                      <template v-else>{{ t('house.couponExpired') }}</template>
                     </text>
                   </view>
                   <view v-if="c.status === 'unused'" class="outline-pill" @click="openUseCouponModal(c)">
-                    <text class="outline-pill-text">使用</text>
+                    <text class="outline-pill-text">{{ t('house.couponUse') }}</text>
                   </view>
                   <view v-else-if="c.status === 'requested'" class="outline-pill" @click="handleCancelCoupon(c)">
-                    <text class="outline-pill-text">撤回</text>
+                    <text class="outline-pill-text">{{ t('house.choreWithdraw') }}</text>
                   </view>
                 </view>
               </view>
@@ -1087,60 +904,11 @@ function handleFabTap() {
         </swiper-item>
       </swiper>
 
-      <!-- 悬浮 + 按钮（仅 待办 / 家务 / 商店 显示） -->
-      <view v-if="activeTab < 3" class="fab-btn" @click="handleFabTap">
+      <!-- 悬浮 + 按钮（仅 家务 / 商店 显示） -->
+      <view v-if="activeTab < 2" class="fab-btn" @click="handleFabTap">
         <text class="fab-plus">+</text>
       </view>
     </view>
-
-    <!-- 弹窗 1：待办新建/编辑 -->
-    <wd-popup
-      v-model="showTodoModal"
-      position="center"
-      custom-style="width: 650rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
-    >
-      <view class="modal-wrap" :style="themeStore.themeStyleVars">
-        <text class="modal-title">{{ editingTodo ? '编辑待办' : '新增待办' }}</text>
-        <input v-model="todoTitle" class="er-input" type="text" maxlength="120" placeholder="待办事项内容" />
-
-        <view class="chip-group">
-          <text class="field-label">负责人</text>
-          <view class="chip-row">
-            <view
-              v-for="opt in assigneeOptions"
-              :key="opt.label"
-              class="sel-chip"
-              :class="{ active: todoAssignee === opt.id }"
-              @click="todoAssignee = opt.id"
-            >
-              <text class="sel-chip-text">{{ opt.label }}</text>
-            </view>
-          </view>
-        </view>
-
-        <view class="chip-group">
-          <view class="due-head">
-            <text class="field-label">截止日期</text>
-            <text class="today-link" @click="todoDue = todayStr">选今天</text>
-          </view>
-          <picker mode="date" :value="todoDue || todayStr" @change="onTodoDueChange">
-            <view class="er-input picker-row">
-              <text class="picker-val">{{ todoDue || '点击选择日期（可选）' }}</text>
-              <text class="field-label">📅</text>
-            </view>
-          </picker>
-        </view>
-
-        <picker mode="selector" :range="chorePickerRange" :value="selectedChoreIndex" @change="onTodoChoreChange">
-          <view class="er-input picker-row">
-            <text class="field-label">关联家务</text>
-            <text class="picker-val">{{ chorePickerRange[selectedChoreIndex] }} ›</text>
-          </view>
-        </picker>
-
-        <wd-button type="primary" block :loading="savingTodo" @click="handleSaveTodo">保存待办</wd-button>
-      </view>
-    </wd-popup>
 
     <!-- 弹窗 2：新增家务项目 -->
     <wd-popup
@@ -1149,17 +917,17 @@ function handleFabTap() {
       custom-style="width: 640rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
     >
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
-        <text class="modal-title">新增家务项目</text>
+        <text class="modal-title">{{ t('house.choreModalTitle') }}</text>
         <view class="chip-group">
-          <text class="field-label">家务图标 Emoji</text>
+          <text class="field-label">{{ t('house.iconLabel') }}</text>
           <view class="emoji-picker-field" @click="openEmojiFor('chore')">
             <text class="emoji-preview">{{ choreIcon }}</text>
-            <text class="emoji-pick-link">点击选择 Emoji</text>
+            <text class="emoji-pick-link">{{ t('house.pickEmoji') }}</text>
           </view>
         </view>
-        <input v-model="choreName" class="er-input" type="text" maxlength="40" placeholder="家务名称（如 洗碗）" />
-        <input v-model="chorePoints" class="er-input" type="number" placeholder="完成后基础积分（如 10）" />
-        <wd-button type="primary" block :loading="savingChore" @click="handleSaveChore">保存项目</wd-button>
+        <input v-model="choreName" class="er-input" type="text" maxlength="40" :placeholder="t('house.choreNamePlaceholder')" />
+        <input v-model="chorePoints" class="er-input" type="number" :placeholder="t('house.pointsRewardLabel')" />
+        <wd-button type="primary" block :loading="savingChore" @click="handleSaveChore">{{ t('house.saveTemplate') }}</wd-button>
       </view>
     </wd-popup>
 
@@ -1171,17 +939,17 @@ function handleFabTap() {
     >
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
         <text class="modal-title">
-          打卡：{{ checkinTemplate?.icon }} {{ checkinTemplate?.name }} (+{{ checkinTemplate?.points }}分)
+          {{ t('house.checkinModalTitle', { name: `${checkinTemplate?.icon || ''} ${checkinTemplate?.name || ''}` }) }} (+{{ checkinTemplate?.points }})
         </text>
-        <input v-model="checkinNote" class="er-input" type="text" maxlength="200" placeholder="打卡备注（可选）" />
+        <input v-model="checkinNote" class="er-input" type="text" maxlength="200" :placeholder="t('house.checkinNotePlaceholder')" />
         <view class="photo-row">
           <wd-button size="small" plain :loading="uploadingPhoto" @click="chooseCheckinPhoto">
-            {{ checkinPhoto ? '重新选择照片' : '附带成果照片（可选）' }}
+            {{ t('house.checkinPhoto') }}
           </wd-button>
           <image v-if="checkinPhoto" class="checkin-thumb" :src="checkinPhoto" mode="aspectFill" />
         </view>
         <wd-button type="primary" block :loading="submittingCheckin" @click="handleSubmitCheckin">
-          提交打卡
+          {{ t('house.submitCheckin') }}
         </wd-button>
       </view>
     </wd-popup>
@@ -1193,9 +961,9 @@ function handleFabTap() {
       custom-style="width: 640rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
     >
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
-        <text class="modal-title">确认 TA 的家务打卡</text>
+        <text class="modal-title">{{ t('house.bonusModalTitle') }}</text>
         <text class="field-label">
-          {{ confirmTargetLog?.template_name }}（基础 +{{ confirmTargetLog?.points }} 分）
+          {{ t('house.bonusHint', { name: getUserName(confirmTargetLog?.user || ''), task: confirmTargetLog?.template_name || '', pts: confirmTargetLog?.points || 0 }) }}
         </text>
         <view class="chip-row">
           <view
@@ -1205,12 +973,12 @@ function handleFabTap() {
             :class="{ active: confirmBonus === b }"
             @click="confirmBonus = b"
           >
-            <text class="sel-chip-text">{{ b === 0 ? '不额外加分' : `夸夸 +${b} 分` }}</text>
+            <text class="sel-chip-text">+{{ b }}</text>
           </view>
         </view>
         <view class="btn-pair">
-          <wd-button plain block :loading="confirmingLog" @click="handleConfirmLogAction('reject')">驳回</wd-button>
-          <wd-button type="primary" block :loading="confirmingLog" @click="handleConfirmLogAction('confirm')">确认入账</wd-button>
+          <wd-button plain block :loading="confirmingLog" @click="handleConfirmLogAction('reject')">{{ t('common.cancel') }}</wd-button>
+          <wd-button type="primary" block :loading="confirmingLog" @click="handleConfirmLogAction('confirm')">{{ t('house.confirmGivePoints') }}</wd-button>
         </view>
       </view>
     </wd-popup>
@@ -1222,36 +990,36 @@ function handleFabTap() {
       custom-style="width: 640rpx; border-radius: 44rpx; padding: 40rpx 36rpx 32rpx; background: var(--er-surface); box-sizing: border-box;"
     >
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
-        <text class="reward-modal-title">上架新奖励</text>
+        <text class="reward-modal-title">{{ t('house.rewardModalTitle') }}</text>
 
         <input
           v-model="rewardName"
           class="er-input"
           type="text"
           maxlength="60"
-          placeholder="奖励名称（如 按摩券）"
+          :placeholder="t('house.rewardNamePlaceholder')"
         />
 
         <view class="chip-group">
-          <text class="field-label">奖励图标 Emoji</text>
+          <text class="field-label">{{ t('house.rewardEmojiLabel') }}</text>
           <view class="emoji-picker-field" @click="openEmojiFor('reward')">
             <text class="emoji-preview">{{ rewardIcon }}</text>
-            <text class="emoji-pick-link">点击选择 Emoji</text>
+            <text class="emoji-pick-link">{{ t('house.pickEmoji') }}</text>
           </view>
         </view>
 
         <view class="labeled-box">
-          <text class="box-float-label">所需积分</text>
+          <text class="box-float-label">{{ t('house.rewardCostLabel') }}</text>
           <input v-model="rewardCost" class="box-input" type="number" placeholder="30" />
         </view>
 
         <view class="labeled-box">
-          <text class="box-float-label">有效天数（0 表示长期有效）</text>
+          <text class="box-float-label">{{ t('house.rewardValidDaysLabel') }}</text>
           <input v-model="rewardValidDays" class="box-input" type="number" placeholder="30" />
         </view>
 
         <view class="chip-group">
-          <text class="field-label">由谁履行</text>
+          <text class="field-label">{{ t('house.rewardPerformerLabel') }}</text>
           <view class="chip-row">
             <view
               v-for="opt in performerOptions"
@@ -1266,9 +1034,9 @@ function handleFabTap() {
         </view>
 
         <view class="dialog-footer-actions">
-          <text class="dialog-text-btn" @click="showRewardModal = false">取消</text>
+          <text class="dialog-text-btn" @click="showRewardModal = false">{{ t('common.cancel') }}</text>
           <text class="dialog-text-btn primary" @click="handleSaveReward">
-            {{ savingReward ? '上架中…' : '上架' }}
+            {{ savingReward ? t('common.loading') : t('house.rewardPublishBtn') }}
           </text>
         </view>
       </view>
@@ -1281,9 +1049,9 @@ function handleFabTap() {
       custom-style="width: 640rpx; border-radius: 32rpx; padding: 36rpx; background: var(--er-surface); box-sizing: border-box;"
     >
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
-        <text class="modal-title">使用「{{ useTargetCoupon?.reward_name }}」</text>
-        <input v-model="useCouponNote" class="er-input" type="text" maxlength="120" placeholder="想对 TA 说的备注（如：今晚想喝三分糖）" />
-        <wd-button type="primary" block :loading="submittingUse" @click="handleSubmitUseCoupon">递出使用申请</wd-button>
+        <text class="modal-title">{{ t('house.useCouponTitle', { name: useTargetCoupon?.reward_name || '' }) }}</text>
+        <input v-model="useCouponNote" class="er-input" type="text" maxlength="120" :placeholder="t('house.useCouponPlaceholder')" />
+        <wd-button type="primary" block :loading="submittingUse" @click="handleSubmitUseCoupon">{{ t('house.sendUseRequest') }}</wd-button>
       </view>
     </wd-popup>
 
@@ -1295,10 +1063,12 @@ function handleFabTap() {
     >
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
         <text class="modal-title">
-          {{ fulfillAction === 'fulfill' ? '确认已兑现' : '暂缓退回' }}「{{ fulfillTargetCoupon?.reward_name }}」
+          {{ fulfillAction === 'fulfill' ? t('house.couponConfirm') : t('house.deferModalTitle') }}
         </text>
-        <input v-model="fulfillNote" class="er-input" type="text" maxlength="120" placeholder="给对方的留言（可选）" />
-        <wd-button type="primary" block :loading="submittingFulfill" @click="handleSubmitFulfill">确认</wd-button>
+        <input v-model="fulfillNote" class="er-input" type="text" maxlength="120" :placeholder="t('house.deferPlaceholder')" />
+        <wd-button type="primary" block :loading="submittingFulfill" @click="handleSubmitFulfill">
+          {{ fulfillAction === 'fulfill' ? t('house.couponConfirm') : t('house.confirmDefer') }}
+        </wd-button>
       </view>
     </wd-popup>
 
@@ -1310,28 +1080,28 @@ function handleFabTap() {
     >
       <view class="modal-wrap" :style="themeStore.themeStyleVars">
         <view class="handle-bar" />
-        <text class="ledger-title">积分账本</text>
+        <text class="ledger-title">{{ t('house.ledgerTitle') }}</text>
 
         <view class="ledger-cards">
           <view class="ledger-card mine">
-            <text class="ledger-who">{{ authStore.user?.nickname || '我' }}</text>
-            <text class="ledger-score mine">{{ myBalance }} 分</text>
+            <text class="ledger-who">{{ authStore.user?.nickname || t('common.me') }}</text>
+            <text class="ledger-score mine">{{ t('house.ptsUnit', { n: myBalance }) }}</text>
           </view>
           <view class="ledger-card partner">
-            <text class="ledger-who">{{ authStore.partner?.nickname || 'TA' }}</text>
-            <text class="ledger-score">{{ partnerBalance }} 分</text>
+            <text class="ledger-who">{{ authStore.partner?.nickname || t('common.ta') }}</text>
+            <text class="ledger-score">{{ t('house.ptsUnit', { n: partnerBalance }) }}</text>
           </view>
         </view>
 
         <scroll-view scroll-y class="ledger-scroll">
           <view v-if="ledger.length === 0" class="empty-card">
-            <text class="empty-text">暂无积分流水记录</text>
+            <text class="empty-text">{{ t('house.ledgerEmpty') }}</text>
           </view>
           <view v-else class="ledger-list">
             <view v-for="item in ledger" :key="item.id" class="ledger-row">
               <view class="ledger-left">
                 <text class="ledger-reason">{{ getUserName(item.user) }} · {{ item.reason }}</text>
-                <text class="ledger-time">{{ (item.created || '').slice(0, 16).replace('T', ' ') }}</text>
+                <text class="ledger-time">{{ formatUtcToLocalDateTime(item.created) }}</text>
               </view>
               <text class="ledger-delta" :class="{ neg: item.delta < 0 }">
                 {{ item.delta >= 0 ? `+${item.delta}` : item.delta }}
@@ -1344,15 +1114,18 @@ function handleFabTap() {
 
     <EmojiPickerModal
       v-model="showEmojiPicker"
-      title="选择图标 Emoji"
+      :title="t('emoji.defaultTitle')"
       :default-category="emojiDefaultCategory"
       @select="onEmojiPicked"
     />
+
+    <CustomTabBar active="house" />
   </view>
 </template>
 
 <style lang="scss" scoped>
 .house-root {
+  position: relative;
   width: 100%;
   height: 100vh;
   background-color: var(--er-bg);
@@ -1360,9 +1133,13 @@ function handleFabTap() {
 }
 
 .house-shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   height: 100%;
+  padding-bottom: calc(104rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
 }
 
 .top-bar {
@@ -1762,7 +1539,7 @@ function handleFabTap() {
 .fab-btn {
   position: fixed;
   right: 36rpx;
-  bottom: 48rpx;
+  bottom: calc(140rpx + env(safe-area-inset-bottom));
   width: 104rpx;
   height: 104rpx;
   border-radius: 999rpx;

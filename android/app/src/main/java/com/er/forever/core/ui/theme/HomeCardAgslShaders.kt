@@ -145,10 +145,8 @@ fun AgslCardEffectOverlay(
     modifier: Modifier = Modifier
 ) {
     val shaderSource = when (effect) {
-        HomeCardEffect.NONE -> return
+        HomeCardEffect.NONE, HomeCardEffect.LIQUID_GLASS -> return
         HomeCardEffect.BLUR -> BLUR_AGSL
-        HomeCardEffect.FROSTED_GLASS -> FROSTED_GLASS_AGSL
-        HomeCardEffect.ACRYLIC -> ACRYLIC_AGSL
         HomeCardEffect.MATTE -> MATTE_AGSL
     }
 

@@ -219,6 +219,40 @@ routerAdd("POST", "/api/wechat/bind-email", (e) => {
     return e.badRequestError("不支持的绑定模式（可选：merge_existing / set_email）", null);
 }, $apis.requireAuth());
 
+// 2.5 解除微信绑定（仅限已绑定正式邮箱的账号）
+routerAdd("POST", "/api/wechat/unbind-wechat", (e) => {
+    const auth = e.auth;
+    if (!auth) {
+        return e.unauthorizedError("请先登录", null);
+    }
+
+    const wx = require(__hooks + "/wechat_helper.js");
+    const openid = auth.getString("wx_openid");
+    if (!openid) {
+        return e.badRequestError("当前账号尚未绑定微信", null);
+    }
+
+    const email = auth.getString("email");
+    if (wx.isWxPlaceholderEmail(email)) {
+        return e.badRequestError("请先绑定正式邮箱后再解绑微信，以免无法登录", null);
+    }
+
+    try {
+        const freshUser = $app.findRecordById("users", auth.id);
+        freshUser.set("wx_openid", "");
+        $app.save(freshUser);
+
+        return e.json(200, {
+            ok: true,
+            record: wx.serializeUser(freshUser),
+            message: "已解除微信绑定",
+        });
+    } catch (err) {
+        $app.logger().error("POST /api/wechat/unbind-wechat failed", "error", String(err));
+        return e.internalServerError("解除微信绑定失败，请稍后重试", null);
+    }
+}, $apis.requireAuth());
+
 // 3. 高德地图 POI 搜索代理
 routerAdd("GET", "/api/wechat/poi-search", (e) => {
     const wx = require(__hooks + "/wechat_helper.js");
@@ -265,13 +299,88 @@ routerAdd("POST", "/api/wechat/msg-sec-check", (e) => {
     });
 }, $apis.requireAuth());
 
+// 4.5 获取小程序公开功能开关（免登录可调用，用于控制未登录/审核期入口）
+routerAdd("GET", "/api/wechat/public-config", (e) => {
+    const wx = require(__hooks + "/wechat_helper.js");
+    const cfg = wx.readMiniprogramConfig($app);
+    return e.json(200, {
+        show_diary: cfg.show_diary,
+        diary_unavailable: cfg.diary_unavailable,
+        show_partner_card: cfg.show_partner_card,
+        show_friend_pairing: cfg.show_friend_pairing,
+        show_solo_pairing: cfg.show_solo_pairing,
+        show_map: cfg.show_map,
+        show_album: cfg.show_album,
+        show_sponsor: cfg.show_sponsor,
+        show_home: cfg.show_home,
+        show_house: cfg.show_house,
+    });
+});
+
 // 5. 获取小程序前端所需配置（订阅消息模板 ID 等）
 routerAdd("GET", "/api/wechat/config", (e) => {
     const wx = require(__hooks + "/wechat_helper.js");
+    const cfg = wx.readMiniprogramConfig($app);
     return e.json(200, {
+        show_diary: cfg.show_diary,
+        diary_unavailable: cfg.diary_unavailable,
+        show_partner_card: cfg.show_partner_card,
+        show_friend_pairing: cfg.show_friend_pairing,
+        show_solo_pairing: cfg.show_solo_pairing,
+        show_map: cfg.show_map,
+        show_album: cfg.show_album,
+        show_sponsor: cfg.show_sponsor,
+        show_home: cfg.show_home,
+        show_house: cfg.show_house,
         subscribe_templates: {
             todo: wx.env("WX_SUBSCRIBE_TODO_TPL_ID"),
             anniversary: wx.env("WX_SUBSCRIBE_ANNIVERSARY_TPL_ID"),
         },
     });
 }, $apis.requireAuth());
+
+// 6. 日记与日记评论写入前服务端内容安全校验（防止绕过前端直调集合接口）
+onRecordCreateRequest((e) => {
+    const wx = require(__hooks + "/wechat_helper.js");
+    const content = e.record.getString("content");
+    const mood = e.record.getString("mood");
+    const weather = e.record.getString("weather");
+    const textToCheck = [content, mood, weather].filter(Boolean).join(" ").trim();
+    if (textToCheck) {
+        const openid = e.auth ? e.auth.getString("wx_openid") : "";
+        const res = wx.msgSecCheck($app, openid, textToCheck, 2);
+        if (!res.passed) {
+            return e.badRequestError("内容包含违法违规或敏感信息，请修改后再发布", null);
+        }
+    }
+    return e.next();
+}, "diaries");
+
+onRecordUpdateRequest((e) => {
+    const wx = require(__hooks + "/wechat_helper.js");
+    const content = e.record.getString("content");
+    const mood = e.record.getString("mood");
+    const weather = e.record.getString("weather");
+    const textToCheck = [content, mood, weather].filter(Boolean).join(" ").trim();
+    if (textToCheck) {
+        const openid = e.auth ? e.auth.getString("wx_openid") : "";
+        const res = wx.msgSecCheck($app, openid, textToCheck, 2);
+        if (!res.passed) {
+            return e.badRequestError("内容包含违法违规或敏感信息，请修改后再发布", null);
+        }
+    }
+    return e.next();
+}, "diaries");
+
+onRecordCreateRequest((e) => {
+    const wx = require(__hooks + "/wechat_helper.js");
+    const content = e.record.getString("content").trim();
+    if (content) {
+        const openid = e.auth ? e.auth.getString("wx_openid") : "";
+        const res = wx.msgSecCheck($app, openid, content, 2);
+        if (!res.passed) {
+            return e.badRequestError("评论内容包含违法违规或敏感信息，请修改后再发送", null);
+        }
+    }
+    return e.next();
+}, "diary_comments");

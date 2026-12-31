@@ -13,5 +13,10 @@ data class UserEntity(
     val birthday: String = "",
     val birthdayLunar: Boolean = false,
     val isBot: Boolean = false,
+    val isPro: Boolean = false,
+    val badgeText: String = "",
+    val equippedBadge: String = "",
+    val proBadgeStyle: String = "",
+    val created: String = "",
     val isSelf: Boolean
 )

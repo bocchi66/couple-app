@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from '@/composables/useI18n'
 import { useThemeStore } from '@/stores/theme'
 
 export type EmojiCategoryKey = 'chore' | 'reward' | 'love' | 'face' | 'daily'
@@ -22,39 +23,40 @@ const emit = defineEmits<{
 }>()
 
 const themeStore = useThemeStore()
+const { t } = useI18n()
 
 const popupVisible = computed({
   get: () => props.modelValue,
   set: (val: boolean) => emit('update:modelValue', val),
 })
 
-const categories: Array<{ key: EmojiCategoryKey; label: string; items: string[] }> = [
+const categories = computed<Array<{ key: EmojiCategoryKey; label: string; items: string[] }>>(() => [
   {
     key: 'chore',
-    label: '家务',
+    label: t('emoji.catHouse'),
     items: ['🏠', '🍽️', '🗑️', '🛒', '🍳', '👕', '🚿', '🛏️', '🌱', '📦', '🛠️', '✨'],
   },
   {
     key: 'reward',
-    label: '心愿',
+    label: t('emoji.catGift'),
     items: ['🎁', '🥤', '💆', '✨', '🍲', '🎬', '🍰', '💐', '🎟️', '🛍️', '☕', '✈️'],
   },
   {
     key: 'love',
-    label: '爱意',
+    label: t('emoji.catCommon'),
     items: ['❤️', '💗', '😘', '😍', '🤗', '💕', '💍', '🌹', '💞', '💓', '💌', '💖'],
   },
   {
     key: 'face',
-    label: '表情',
+    label: t('emoji.catMood'),
     items: ['😊', '😂', '🤣', '😢', '😌', '😋', '😜', '😴', '😭', '💭', '🍵', '😉'],
   },
   {
     key: 'daily',
-    label: '生活',
+    label: t('emoji.catPlace'),
     items: ['☀️', '⛅', '🌧️', '❄️', '🌈', '🌸', '🍀', '🔥', '👍', '👏', '🎉', '💯'],
   },
-]
+])
 
 const activeTab = ref<EmojiCategoryKey>(props.defaultCategory)
 
@@ -69,7 +71,7 @@ watch(
 )
 
 const currentItems = computed(
-  () => categories.find((c) => c.key === activeTab.value)?.items || categories[0].items
+  () => categories.value.find((c) => c.key === activeTab.value)?.items || categories.value[0].items
 )
 
 function handleSelect(emoji: string) {
@@ -87,8 +89,8 @@ function handleSelect(emoji: string) {
   >
     <view class="emoji-modal" :style="themeStore.themeStyleVars">
       <view class="modal-head">
-        <text class="modal-title">{{ title }}</text>
-        <text class="modal-close" @click="popupVisible = false">关闭</text>
+        <text class="modal-title">{{ title || t('emoji.defaultTitle') }}</text>
+        <text class="modal-close" @click="popupVisible = false">{{ t('common.close') }}</text>
       </view>
 
       <view class="cat-tabs">

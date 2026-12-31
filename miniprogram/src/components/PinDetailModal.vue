@@ -2,8 +2,12 @@
 import { computed, ref } from 'vue'
 import { normalizeStringArray } from '@/api/diary'
 import { deletePin } from '@/api/map'
+import { useI18n } from '@/composables/useI18n'
+import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import type { PinRecord } from '@/types/api'
+import { formatUtcToLocalDate } from '@/utils/date'
+import { promptLoginOrPair } from '@/utils/guestDemo'
 
 const props = defineProps<{
   modelValue: boolean
@@ -16,7 +20,9 @@ const emit = defineEmits<{
   (e: 'deleted', pinId: string): void
 }>()
 
+const authStore = useAuthStore()
 const themeStore = useThemeStore()
+const { t } = useI18n()
 const deleting = ref(false)
 
 const popupVisible = computed({
@@ -32,27 +38,43 @@ function previewPhoto(url: string) {
 
 function handleEdit() {
   if (!props.pin) return
+  if (!authStore.isPaired) {
+    promptLoginOrPair({
+      isLoggedIn: authStore.isLoggedIn,
+      primaryColor: themeStore.activePalette.primaryDark,
+      t,
+    })
+    return
+  }
   popupVisible.value = false
   emit('edit', props.pin)
 }
 
 function handleDelete() {
   if (!props.pin || deleting.value) return
+  if (!authStore.isPaired) {
+    promptLoginOrPair({
+      isLoggedIn: authStore.isLoggedIn,
+      primaryColor: themeStore.activePalette.primaryDark,
+      t,
+    })
+    return
+  }
   const target = props.pin
   uni.showModal({
-    title: '删除足迹',
-    content: `确定要删除足迹「${target.name}」吗？`,
+    title: t('pinDetail.delTitle'),
+    content: t('pinDetail.delMsg', { name: target.name }),
     confirmColor: themeStore.activePalette.primaryDark,
     success: async (res) => {
       if (!res.confirm) return
       deleting.value = true
       try {
         await deletePin(target.id)
-        uni.showToast({ title: '已删除足迹', icon: 'success' })
+        uni.showToast({ title: t('common.deleted'), icon: 'success' })
         popupVisible.value = false
         emit('deleted', target.id)
       } catch (err) {
-        const message = err instanceof Error ? err.message : '删除失败'
+        const message = err instanceof Error ? err.message : t('common.deleteFailed')
         uni.showToast({ title: message, icon: 'none' })
       } finally {
         deleting.value = false
@@ -73,9 +95,9 @@ function handleDelete() {
 
       <view class="head-line">
         <text class="cat-badge">
-          {{ pin.category === 'travel' ? '✈️ 旅行足迹' : '🍜 美食探店' }}
+          {{ pin.category === 'travel' ? `✈️ ${t('map.catTravel')}` : `🍜 ${t('map.catFood')}` }}
         </text>
-        <text class="date-text">{{ pin.visited_at || (pin.created || '').slice(0, 10) }}</text>
+        <text class="date-text">{{ t('pinDetail.visitedAt', { date: pin.visited_at || formatUtcToLocalDate(pin.created) }) }}</text>
       </view>
 
       <text class="pin-name">{{ pin.name }}</text>
@@ -100,8 +122,8 @@ function handleDelete() {
       </view>
 
       <view class="btn-row">
-        <wd-button plain block @click="handleEdit">编辑足迹</wd-button>
-        <wd-button plain block :loading="deleting" @click="handleDelete">删除</wd-button>
+        <wd-button plain block @click="handleEdit">{{ t('common.edit') }}</wd-button>
+        <wd-button plain block :loading="deleting" @click="handleDelete">{{ t('common.delete') }}</wd-button>
       </view>
     </view>
   </wd-popup>

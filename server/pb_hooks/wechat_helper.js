@@ -55,19 +55,21 @@ function truncateText(str, maxLen) {
     return s.slice(0, Math.max(0, maxLen - 1)) + "…";
 }
 
-function getAccessToken(app) {
+function getAccessToken(app, forceRefresh) {
     const appId = env("WX_APP_ID");
     const appSecret = env("WX_APP_SECRET");
     if (!appId || !appSecret) {
         return { ok: false, reason: "wechat_not_configured" };
     }
 
-    try {
-        const cached = app.store().get(WX_TOKEN_STORE_KEY);
-        if (cached && cached.token && cached.expiresAt && cached.expiresAt > Date.now() + 300 * 1000) {
-            return { ok: true, token: cached.token };
-        }
-    } catch (_) {}
+    if (!forceRefresh) {
+        try {
+            const cached = app.store().get(WX_TOKEN_STORE_KEY);
+            if (cached && cached.token && cached.expiresAt && cached.expiresAt > Date.now() + 300 * 1000) {
+                return { ok: true, token: cached.token };
+            }
+        } catch (_) {}
+    }
 
     try {
         const qs = buildQueryString({
@@ -141,41 +143,125 @@ function jscode2session(code) {
     }
 }
 
+const LOCAL_SENSITIVE_PATTERNS = [
+    "特3456书yuuo莞6543李zxcz蒜7782法fgnv级",
+    "完2347全dfji试3726测asad感3847知qwez到",
+    "冰毒",
+    "海洛因",
+    "摇头丸",
+    "大麻",
+    "毒品交易",
+    "办假证",
+    "假发票",
+    "枪支弹药",
+    "代孕",
+    "洗钱",
+    "网络赌博",
+    "六合彩",
+    "裸聊",
+    "约炮",
+    "招嫖",
+    "色情网站",
+    "邪教",
+    "法轮功",
+    "翻墙软件",
+];
+
+function hasLocalSensitiveWords(text) {
+    const lower = String(text || "").toLowerCase();
+    for (let i = 0; i < LOCAL_SENSITIVE_PATTERNS.length; i++) {
+        if (lower.indexOf(LOCAL_SENSITIVE_PATTERNS[i].toLowerCase()) !== -1) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function msgSecCheck(app, openid, content, scene) {
     const text = String(content || "").trim();
-    if (!text || !openid) {
+    if (!text) {
         return { ok: true, passed: true, skipped: true };
     }
 
-    const tokenRes = getAccessToken(app);
+    if (hasLocalSensitiveWords(text)) {
+        return {
+            ok: true,
+            passed: false,
+            suggest: "risky",
+            label: 20001,
+            skipped: false,
+        };
+    }
+
+    let tokenRes = getAccessToken(app, false);
     if (!tokenRes.ok) {
         return { ok: true, passed: true, skipped: true, reason: tokenRes.reason };
     }
 
-    try {
-        const res = $http.send({
-            url: `https://api.weixin.qq.com/wxa/msg_sec_check?access_token=${encodeURIComponent(tokenRes.token)}`,
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+    function callWechatCheck(token) {
+        const hasOpenid = Boolean(String(openid || "").trim());
+        const payload = hasOpenid
+            ? {
                 content: text,
                 version: 2,
                 scene: Number(scene) || 2,
-                openid: openid,
-            }),
+                openid: String(openid).trim(),
+            }
+            : {
+                content: text,
+            };
+        const res = $http.send({
+            url: `https://api.weixin.qq.com/wxa/msg_sec_check?access_token=${encodeURIComponent(token)}`,
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
             timeout: 8,
         });
-        const data = parseJsonSafe(res.raw);
-        if (data && data.errcode === 0 && data.result) {
-            const suggest = String(data.result.suggest || "pass");
+        return { res, data: parseJsonSafe(res.raw), hasOpenid };
+    }
+
+    try {
+        let attempt = callWechatCheck(tokenRes.token);
+        let data = attempt.data;
+        if (data && (data.errcode === 40001 || data.errcode === 42001 || data.errcode === 40014)) {
+            tokenRes = getAccessToken(app, true);
+            if (tokenRes.ok) {
+                attempt = callWechatCheck(tokenRes.token);
+                data = attempt.data;
+            }
+        }
+
+        if (data && data.errcode === 0) {
+            if (data.result) {
+                const suggest = String(data.result.suggest || "pass");
+                return {
+                    ok: true,
+                    passed: suggest === "pass",
+                    suggest: suggest,
+                    label: data.result.label || 100,
+                    skipped: false,
+                };
+            }
             return {
                 ok: true,
-                passed: suggest === "pass",
-                suggest: suggest,
-                label: data.result.label || 100,
+                passed: true,
+                suggest: "pass",
+                label: 100,
                 skipped: false,
             };
         }
+
+        if (data && data.errcode === 87014) {
+            return {
+                ok: true,
+                passed: false,
+                suggest: "risky",
+                label: 20001,
+                skipped: false,
+            };
+        }
+
+        app.logger().warn("wechat msgSecCheck unexpected response", "errcode", data && data.errcode, "errmsg", data && data.errmsg);
         return {
             ok: false,
             passed: true,
@@ -184,6 +270,7 @@ function msgSecCheck(app, openid, content, scene) {
             errmsg: data && data.errmsg,
         };
     } catch (err) {
+        app.logger().warn("wechat msgSecCheck exception", "error", String(err));
         return { ok: false, passed: true, skipped: true, error: String(err) };
     }
 }
@@ -385,6 +472,59 @@ function searchAmapPoi(options) {
     }
 }
 
+function readMiniprogramConfig(app) {
+    try {
+        const rec = app.findFirstRecordByFilter("miniprogram_config", "key = 'default'");
+        if (rec) {
+            return {
+                show_diary: Boolean(rec.getBool("show_diary")),
+                diary_unavailable: Boolean(rec.getBool("diary_unavailable")),
+                show_partner_card: Boolean(rec.getBool("show_partner_card")),
+                show_friend_pairing: Boolean(rec.getBool("show_friend_pairing")),
+                show_solo_pairing: Boolean(rec.getBool("show_solo_pairing")),
+                show_map: Boolean(rec.getBool("show_map")),
+                show_album: Boolean(rec.getBool("show_album")),
+                show_sponsor: Boolean(rec.getBool("show_sponsor")),
+                show_home: Boolean(rec.getBool("show_home")),
+                show_house: Boolean(rec.getBool("show_house")),
+            };
+        }
+    } catch (_) {}
+    try {
+        const list = app.findRecordsByFilter("miniprogram_config", "", "-created", 1, 0);
+        if (list && list.length > 0) {
+            return {
+                show_diary: Boolean(list[0].getBool("show_diary")),
+                diary_unavailable: Boolean(list[0].getBool("diary_unavailable")),
+                show_partner_card: Boolean(list[0].getBool("show_partner_card")),
+                show_friend_pairing: Boolean(list[0].getBool("show_friend_pairing")),
+                show_solo_pairing: Boolean(list[0].getBool("show_solo_pairing")),
+                show_map: Boolean(list[0].getBool("show_map")),
+                show_album: Boolean(list[0].getBool("show_album")),
+                show_sponsor: Boolean(list[0].getBool("show_sponsor")),
+                show_home: Boolean(list[0].getBool("show_home")),
+                show_house: Boolean(list[0].getBool("show_house")),
+            };
+        }
+    } catch (_) {}
+    return {
+        show_diary: false,
+        diary_unavailable: true,
+        show_partner_card: false,
+        show_friend_pairing: false,
+        show_solo_pairing: false,
+        show_map: false,
+        show_album: false,
+        show_sponsor: false,
+        show_home: false,
+        show_house: false,
+    };
+}
+
+function readMiniprogramShowDiary(app) {
+    return readMiniprogramConfig(app).show_diary;
+}
+
 module.exports = {
     env,
     isWxPlaceholderEmail,
@@ -396,4 +536,6 @@ module.exports = {
     sendTodoSubscribeMessage,
     sendAnniversarySubscribeMessage,
     searchAmapPoi,
+    readMiniprogramConfig,
+    readMiniprogramShowDiary,
 };

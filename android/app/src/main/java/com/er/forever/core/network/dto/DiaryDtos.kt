@@ -28,6 +28,9 @@ data class DiaryDto(
     val visibility: String = "couple",
     @SerialName("diary_date") val diaryDate: String = "",
     val pin: String = "",
+    val pinned: Boolean = false,
+    @SerialName("voice_url") val voiceUrl: String = "",
+    @SerialName("voice_duration") val voiceDuration: Int = 0,
     val created: String = "",
     val updated: String = ""
 )
@@ -42,7 +45,10 @@ data class CreateDiaryRequest(
     val images: List<String>,
     val visibility: String,
     @SerialName("diary_date") val diaryDate: String,
-    val pin: String = ""
+    val pin: String = "",
+    val pinned: Boolean = false,
+    @SerialName("voice_url") val voiceUrl: String = "",
+    @SerialName("voice_duration") val voiceDuration: Int = 0
 )
 
 @Serializable
@@ -53,7 +59,10 @@ data class UpdateDiaryRequest(
     val images: List<String>,
     val visibility: String,
     @SerialName("diary_date") val diaryDate: String,
-    val pin: String = ""
+    val pin: String = "",
+    val pinned: Boolean = false,
+    @SerialName("voice_url") val voiceUrl: String = "",
+    @SerialName("voice_duration") val voiceDuration: Int = 0
 )
 
 @Serializable
@@ -64,6 +73,7 @@ data class DiaryCommentDto(
     val author: String = "",
     val content: String = "",
     val images: List<String>? = emptyList(),
+    @SerialName("reply_to_name") val replyToName: String = "",
     val created: String = ""
 )
 
@@ -73,7 +83,8 @@ data class CreateDiaryCommentRequest(
     val diary: String,
     val author: String,
     val content: String,
-    val images: List<String> = emptyList()
+    val images: List<String> = emptyList(),
+    @SerialName("reply_to_name") val replyToName: String = ""
 )
 
 @Serializable

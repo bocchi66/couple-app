@@ -14,6 +14,13 @@ data class CustomMoodItem(
 )
 
 @Serializable
+data class BucketCategoryItem(
+    val key: String = "",
+    val emoji: String = "✨",
+    val label: String = ""
+)
+
+@Serializable
 data class HomeModuleConfig(
     val key: String,
     val visible: Boolean = true
@@ -22,6 +29,7 @@ data class HomeModuleConfig(
 enum class HomeModuleKey(val key: String, val label: String) {
     TODAY_MOOD("today_mood", "今日心情"),
     MOOD_CALENDAR("mood_calendar", "心情日历"),
+    BUCKET_LIST("bucket_list", "恋爱清单"),
     ANNIVERSARIES("anniversaries", "纪念日"),
     RECENT_ACTIVITY("recent_activity", "最近动态")
 }
@@ -47,6 +55,13 @@ object PersonalizationDefaults {
     val DEFAULT_DIARY_MOOD_TAGS: List<String> = listOf("开心", "甜蜜", "平静", "想你", "充实", "有点累")
 
     val DEFAULT_DIARY_WEATHER_TAGS: List<String> = listOf("晴", "多云", "小雨", "微风", "夜晚")
+
+    val DEFAULT_BUCKET_CATEGORIES: List<BucketCategoryItem> = listOf(
+        BucketCategoryItem("romance", "💕", "浪漫日常"),
+        BucketCategoryItem("adventure", "🌍", "旅行冒险"),
+        BucketCategoryItem("life", "🏡", "共同生活"),
+        BucketCategoryItem("ritual", "✨", "仪式感")
+    )
 
     fun decodeHomeLayout(raw: String): List<HomeModuleConfig> {
         if (raw.isBlank()) return DEFAULT_HOME_LAYOUT
@@ -104,5 +119,20 @@ object PersonalizationDefaults {
 
     fun encodeStringTags(items: List<String>): String {
         return json.encodeToString(ListSerializer(String.serializer()), items)
+    }
+
+    fun decodeBucketCategories(raw: String): List<BucketCategoryItem> {
+        if (raw.isBlank()) return DEFAULT_BUCKET_CATEGORIES
+        val parsed = runCatching {
+            json.decodeFromString(ListSerializer(BucketCategoryItem.serializer()), raw)
+        }.getOrDefault(emptyList())
+            .filter { it.key.isNotBlank() && it.label.isNotBlank() }
+            .distinctBy { it.key }
+            .take(12)
+        return parsed.ifEmpty { DEFAULT_BUCKET_CATEGORIES }
+    }
+
+    fun encodeBucketCategories(items: List<BucketCategoryItem>): String {
+        return json.encodeToString(ListSerializer(BucketCategoryItem.serializer()), items.take(12))
     }
 }

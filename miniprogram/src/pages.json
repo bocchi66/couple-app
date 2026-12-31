@@ -47,13 +47,13 @@
     {
       "path": "pages/pairing/index",
       "style": {
-        "navigationBarTitleText": "伴侣配对"
+        "navigationBarTitleText": "开始使用"
       }
     },
     {
       "path": "pages/personalize/index",
       "style": {
-        "navigationBarTitleText": "个性化装扮"
+        "navigationBarTitleText": "个性化设置"
       }
     },
     {

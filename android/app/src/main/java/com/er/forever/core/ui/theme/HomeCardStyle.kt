@@ -5,6 +5,14 @@ import androidx.compose.ui.graphics.luminance
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class HomeCardLayout(val label: String) {
+    CLASSIC("经典居中"),
+    POSTER_STATS("双人画报"),
+    EDITORIAL("杂志大数字"),
+    COMPACT("紧凑横幅")
+}
+
+@Serializable
 enum class HomeCardBgType(val label: String) {
     DEFAULT("默认"),
     IMAGE("相册图片"),
@@ -22,13 +30,13 @@ enum class HomeCardTextColorMode(val label: String) {
 enum class HomeCardEffect(val label: String) {
     NONE("无"),
     BLUR("模糊"),
-    FROSTED_GLASS("毛玻璃"),
-    ACRYLIC("亚克力"),
+    LIQUID_GLASS("液态玻璃"),
     MATTE("磨砂")
 }
 
 @Serializable
 data class HomeCardStyle(
+    val layout: HomeCardLayout = HomeCardLayout.CLASSIC,
     val bgType: HomeCardBgType = HomeCardBgType.DEFAULT,
     val colorHex: String = "#FDE8EC",
     val gradientKey: String = "rose_mist",
@@ -46,7 +54,12 @@ data class HomeCardStyle(
             HomeCardBgType.COLOR -> "纯色 $colorHex"
             HomeCardBgType.GRADIENT -> HOME_CARD_GRADIENTS.firstOrNull { it.key == gradientKey }?.name ?: "预设渐变"
         }
-        return if (effect == HomeCardEffect.NONE) base else "$base · ${effect.label}"
+        val parts = buildList {
+            if (layout != HomeCardLayout.CLASSIC) add(layout.label)
+            add(base)
+            if (effect != HomeCardEffect.NONE) add(effect.label)
+        }
+        return parts.joinToString(" · ")
     }
 }
 
@@ -158,8 +171,7 @@ fun resolveCardTextColors(
     }
 
     val effectiveLuminance = when (style.effect) {
-        HomeCardEffect.FROSTED_GLASS -> (rawLuminance * 0.84f + 0.16f * style.effectIntensity).coerceIn(0f, 1f)
-        HomeCardEffect.ACRYLIC -> (rawLuminance * 0.88f + 0.12f * style.effectIntensity).coerceIn(0f, 1f)
+        HomeCardEffect.LIQUID_GLASS -> (rawLuminance * 0.84f + 0.16f * style.effectIntensity).coerceIn(0f, 1f)
         HomeCardEffect.MATTE -> (rawLuminance * 0.76f + 0.24f * style.effectIntensity).coerceIn(0f, 1f)
         else -> rawLuminance
     }

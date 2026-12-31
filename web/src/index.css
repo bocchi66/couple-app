@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "HarmonyOS Sans SC", "HarmonyOS Sans", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+}
+
+:root {
+  --radius: 1.25rem;
+  --background: #FCFBFB;
+  --foreground: #1D1D1F;
+  --card: rgba(255, 255, 255, 0.84);
+  --card-foreground: #1D1D1F;
+  --popover: #FFFFFF;
+  --popover-foreground: #1D1D1F;
+  --primary: #C46875;
+  --primary-foreground: #FFFFFF;
+  --secondary: rgba(29, 29, 31, 0.035);
+  --secondary-foreground: #2C2626;
+  --muted: #F5F2F2;
+  --muted-foreground: #6E6E73;
+  --accent: rgba(196, 104, 117, 0.09);
+  --accent-foreground: #A84F5C;
+  --destructive: #D9534F;
+  --destructive-foreground: #FFFFFF;
+  --border: rgba(0, 0, 0, 0.055);
+  --input: rgba(0, 0, 0, 0.09);
+  --ring: #C46875;
+}
+
+.dark {
+  --background: #111011;
+  --foreground: #F5F5F7;
+  --card: rgba(24, 22, 23, 0.82);
+  --card-foreground: #F5F5F7;
+  --popover: #181617;
+  --popover-foreground: #F5F5F7;
+  --primary: #D98591;
+  --primary-foreground: #161112;
+  --secondary: rgba(255, 255, 255, 0.06);
+  --secondary-foreground: #E5DFE0;
+  --muted: #1D1A1B;
+  --muted-foreground: #9E9AA0;
+  --accent: rgba(217, 133, 145, 0.14);
+  --accent-foreground: #F0B6BE;
+  --destructive: #E56B6F;
+  --destructive-foreground: #FFFFFF;
+  --border: rgba(255, 255, 255, 0.075);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: #D98591;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeInUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.delay-100 {
+  animation-delay: 100ms;
+}
+
+.delay-200 {
+  animation-delay: 200ms;
+}
+
+.delay-300 {
+  animation-delay: 300ms;
+}
+
+.animate-gentle-float {
+  animation: gentleFloat 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .delay-100,
+  .delay-200,
+  .delay-300,
+  .animate-gentle-float {
+    animation: none !important;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased min-h-screen;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}

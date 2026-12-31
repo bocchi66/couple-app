@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Us Two</string>
+    <string name="widget_description">Show days together and next anniversary countdown</string>
+</resources>

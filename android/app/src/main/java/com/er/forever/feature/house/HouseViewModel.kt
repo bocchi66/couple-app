@@ -202,6 +202,7 @@ class HouseViewModel @Inject constructor(
         title: String,
         assignee: String,
         due: String,
+        endTime: String = "",
         choreTemplateId: String,
         onDone: () -> Unit
     ) {
@@ -210,7 +211,7 @@ class HouseViewModel @Inject constructor(
             return
         }
         runBusyAction(successMsg = "已添加待办", onSuccess = onDone) {
-            houseRepository.createTodo(title, assignee, due, choreTemplateId).getOrThrow()
+            houseRepository.createTodo(title, assignee, due, endTime, choreTemplateId).getOrThrow()
         }
     }
 
@@ -233,6 +234,7 @@ class HouseViewModel @Inject constructor(
         title: String,
         assignee: String,
         due: String,
+        endTime: String = "",
         choreTemplateId: String,
         onDone: () -> Unit
     ) {
@@ -241,7 +243,7 @@ class HouseViewModel @Inject constructor(
             return
         }
         runBusyAction(successMsg = "已更新待办", onSuccess = onDone) {
-            houseRepository.updateTodo(id, title, assignee, due, choreTemplateId).getOrThrow()
+            houseRepository.updateTodo(id, title, assignee, due, endTime, choreTemplateId).getOrThrow()
         }
     }
 

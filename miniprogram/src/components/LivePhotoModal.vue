@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from '@/composables/useI18n'
 import { extractLiveVideoUrl, stripLiveFragment } from '@/utils/livePhoto'
 
 export interface LivePhotoSlideItem {
@@ -21,6 +22,8 @@ const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'jump', item: LivePhotoSlideItem): void
 }>()
+
+const { t } = useI18n()
 
 const currentIndex = ref(0)
 const isPlaying = ref(false)
@@ -111,7 +114,7 @@ function handleJump() {
         @click="toggleReplay"
       >
         <text class="live-pill-icon">{{ isPlaying ? '❚❚' : '▶' }}</text>
-        <text class="live-pill-text">{{ isPlaying ? '实况播放中' : 'LIVE · 再次播放' }}</text>
+        <text class="live-pill-text">{{ isPlaying ? t('live.playing') : t('live.replay') }}</text>
       </view>
       <view v-else class="spacer" />
 
@@ -138,6 +141,7 @@ function handleJump() {
             class="slide-img"
             :src="stripLiveFragment(item.url)"
             mode="aspectFit"
+            show-menu-by-longpress
           />
           <video
             v-if="idx === currentIndex && isPlaying && extractLiveVideoUrl(item.url)"
@@ -167,13 +171,13 @@ function handleJump() {
     >
       <view class="bottom-meta">
         <text v-if="activeItem.source" class="source-tag">
-          {{ activeItem.source === 'pin' ? '📍 足迹' : '📖 日记' }}
+          {{ activeItem.source === 'pin' ? t('live.sourcePin') : t('live.sourceDiary') }}
         </text>
         <text v-if="activeItem.date" class="source-date">{{ activeItem.date }}</text>
       </view>
       <text v-if="activeItem.title" class="bottom-title">{{ activeItem.title }}</text>
       <text v-if="activeItem.snippet" class="bottom-snippet">{{ activeItem.snippet }}</text>
-      <text v-if="activeItem.sourceId" class="bottom-jump">点击查看原记录 ›</text>
+      <text v-if="activeItem.sourceId" class="bottom-jump">{{ t('live.jumpHint') }}</text>
     </view>
   </view>
 </template>
